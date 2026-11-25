@@ -1,0 +1,16 @@
+{
+  "verifiedAt": "2026-11-20T07:54:48.496Z",
+  "browser": "157.0.8103.79",
+  "result": "passed",
+  "url": "http://127.0.0.1:5174/",
+  "checks": [
+    "navigation grouping and live counts",
+    "exact tag filtering",
+    "split smart-folder display",
+    "dark tokens",
+    "780px scroll without horizontal overflow; footer stays visible",
+    "production navigation composition in design system",
+    "preference resets on reload",
+    "no uncaught page errors"
+  ]
+}

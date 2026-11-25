@@ -1,0 +1,17 @@
+{
+  "verifiedAt": "2026-11-18T09:52:43.453Z",
+  "command": "pnpm dev --remoteDebuggingPort 9337",
+  "profile": "isolated system temporary directory; removed after verification",
+  "result": "passed",
+  "ui": "Base UI 1.9.0 + shadcn base-nova + product Vercel-inspired tokens",
+  "origin": "http://127.0.0.1:5173",
+  "inlineScripts": 0,
+  "health": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "electron": "45.3.4",
+    "chromium": "156.0.8078.100",
+    "node": "24.22.3",
+    "sandbox": true
+  }
+}

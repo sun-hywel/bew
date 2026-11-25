@@ -1,0 +1,13 @@
+{
+  "verifiedAt": "2026-11-23T11:21:37.429Z",
+  "browser": "157.0.8103.79",
+  "url": "http://127.0.0.1:5174/",
+  "result": "passed",
+  "checks": [
+    "sidebar removed from layout",
+    "content starts at x=0 and fills viewport",
+    "split remains available in pane toolbar",
+    "sidebar restore keeps right pane",
+    "no page errors"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "verifiedAt": "2026-11-18T11:01:55.118Z",
+  "url": "http://127.0.0.1:5174/",
+  "browser": "157.0.8103.79",
+  "result": "passed",
+  "checks": [
+    "browser boot without DesktopAPI",
+    "explicit preview status and honest settings",
+    "demo images loaded",
+    "split panes",
+    "design-system search/code/theme",
+    "reload resets settings; no browser storage",
+    "no uncaught page errors"
+  ],
+  "boundary": "UI preview only; no native IPC, sandbox or real files tested"
+}

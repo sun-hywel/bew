@@ -1,0 +1,19 @@
+{
+  "verifiedAt": "2026-11-20T10:33:10.629Z",
+  "browser": "157.0.8103.79",
+  "url": "http://127.0.0.1:5174/",
+  "result": "passed",
+  "toolbarHeight": 56,
+  "contentStartsAt": 56,
+  "checks": [
+    "single header at y=0",
+    "wide/split/narrow no overlap or horizontal overflow",
+    "local search independent from other pane",
+    "search floats without blocking view tabs",
+    "visible filter state",
+    "IME Escape priority and trigger focus return",
+    "light and dark screenshots",
+    "shared design-system toolbar example",
+    "no uncaught page errors"
+  ]
+}

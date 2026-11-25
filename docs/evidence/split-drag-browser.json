@@ -1,0 +1,18 @@
+{
+  "verifiedAt": "2026-11-20T08:39:19.140Z",
+  "browser": "157.0.8103.79",
+  "url": "http://127.0.0.1:5174/",
+  "result": "passed",
+  "input": "actual Playwright mouse down/move/up and native HTML drag events; no dispatchEvent payload injection",
+  "checks": [
+    "right and left snap previews",
+    "leave and reenter cleanup",
+    "Escape preserves single pane",
+    "center release cancels",
+    "view-tab drag creates split",
+    "asset drag excluded",
+    "reduced-motion disables preview transition",
+    "833px viewport explains 641px content / 648px minimum",
+    "ghost cleanup; no page errors"
+  ]
+}
