@@ -8,10 +8,45 @@ import { createContext, useContext, useEffect, useReducer, useRef, useState, typ
 import type { Health, ModuleId, PaneContext, PaneId, ViewId, Workspace } from '../../../shared/contracts'
 import { contentReducer, insertAssets, type HistoryState } from '../../../shared/commands'
 import { seedContent, visibleAssets, folders, type BoardItem, type DemoContent } from '../../../shared/demo'
-import { changeView, constrainWidth, dropContext, navigate, toggleSplit, updateContext } from '../../../shared/workspace'
+import { changeView, constrainWidth, dropContext, freshContext, navigate, toggleSplit, updateContext } from '../../../shared/workspace'
 
 export type Editor = { pane: PaneId; boardId: string; item: BoardItem; original: string; draft: string; isNew: boolean }
 export type Overlay = { kind: 'settings' | 'design' } | { kind: 'preview'; pane: PaneId; ids: string[]; index: number } | { kind: 'search'; pane: PaneId; scope?: PaneContext } | { kind: 'insert'; pane: PaneId; boardId: string }
+export type WorkspaceTab = {
+  id: string
+  split: boolean
+  ratio: number
+  activePane: PaneId
+  panes: Workspace['panes']
+  inspected: Record<PaneId, string | null>
+}
+export type AssetTransfer = {
+  sourcePane: PaneId
+  assetIds: string[]
+  label: string
+  thumbnail?: string
+  x: number
+  y: number
+  targetKey: string | null
+  targetLabel: string | null
+}
+
+export function canAcceptAssetDrop(context: PaneContext): boolean {
+  if (context.module === 'inbox') return true
+  if (context.module === 'workbench') return context.resourceId !== null
+  return context.resourceId !== null || context.query.startsWith('#') || context.purpose !== 'all'
+}
+
+function snapshotTab(id: string, workspace: Workspace, inspected: Record<PaneId, string | null>): WorkspaceTab {
+  return {
+    id,
+    split: workspace.split,
+    ratio: workspace.ratio,
+    activePane: workspace.activePane,
+    panes: structuredClone(workspace.panes),
+    inspected: { ...inspected },
+  }
+}
 
 function useController(initial: Workspace, health: Health | null, temporary: boolean) {
   const [workspace, setWorkspace] = useState(initial)
@@ -19,6 +54,9 @@ function useController(initial: Workspace, health: Health | null, temporary: boo
   const [overlay, setOverlay] = useState<Overlay | null>(null)
   const [inspector, setInspector] = useState(false)
   const [inspected, setInspected] = useState<Record<PaneId, string | null>>({ left: null, right: null })
+  const [tabs, setTabs] = useState<WorkspaceTab[]>(() => [snapshotTab('tab-1', initial, { left: null, right: null })])
+  const [activeTabId, setActiveTabId] = useState('tab-1')
+  const [assetTransfer, setAssetTransfer] = useState<AssetTransfer | null>(null)
   const [separateSmartFolders, setSeparateSmartFolders] = useState(false)
   const [editor, setEditorState] = useState<Editor | null>(null)
   const [notice, setNotice] = useState('')
@@ -27,6 +65,11 @@ function useController(initial: Workspace, health: Health | null, temporary: boo
   const [width, setWidth] = useState(1000)
   const contentRef = useRef(state.content); contentRef.current = state.content
   const workspaceRef = useRef(workspace); workspaceRef.current = workspace
+  const inspectedRef = useRef(inspected); inspectedRef.current = inspected
+  const tabsRef = useRef(tabs); tabsRef.current = tabs
+  const activeTabIdRef = useRef(activeTabId); activeTabIdRef.current = activeTabId
+  const nextTabNumber = useRef(2)
+  const widthRef = useRef(width); widthRef.current = width
   const editorRef = useRef(editor); editorRef.current = editor
   const composing = useRef(false)
   const deferred = useRef<(() => void) | null>(null)
@@ -163,6 +206,50 @@ function useController(initial: Workspace, health: Health | null, temporary: boo
     setWorkspace(w => w.panes[pane].current.resourceId === boardId ? ({ ...updateContext(w, pane, { selected: newIds }), activePane: pane }) : w)
     setNotice(`已加入 ${ids.length} 个演示引用；原素材仍在库中`)
   }
+  function dropAssetsToContext(ids: string[], target: PaneContext, options?: { pane?: PaneId; at?: { x: number; y: number } }) {
+    const content = contentRef.current
+    const validIds = [...new Set(ids)].filter(id => content.assets.some(asset => asset.id === id))
+    if (!validIds.length) return
+    const idSet = new Set(validIds)
+    if (target.module === 'workbench') {
+      if (!target.resourceId) return
+      addToBoard(options?.pane ?? workspaceRef.current.activePane, target.resourceId, validIds, options?.at)
+      return
+    }
+    if (target.module === 'inbox') {
+      const assets = content.assets.map(asset => idSet.has(asset.id) ? { ...asset, inbox: true } : asset)
+      commit('library', { ...content, assets })
+      setNotice(`已加入「待整理」 · ${validIds.length} 项`)
+      return
+    }
+    if (target.resourceId) {
+      const folder = folders.find(f => f.id === target.resourceId)
+      if (!folder) return
+      const assets = content.assets.map(asset => idSet.has(asset.id) ? { ...asset, folders: [...new Set([...asset.folders, folder.id])] } : asset)
+      commit('library', { ...content, assets })
+      setNotice(`已添加到「${folder.name}」 · ${validIds.length} 项`)
+      return
+    }
+    if (target.query.startsWith('#')) {
+      const tag = target.query.slice(1).trim().normalize('NFC')
+      if (!tag) return
+      const assets = content.assets.map(asset => idSet.has(asset.id) ? { ...asset, tags: [...new Set([...asset.tags, tag])] } : asset)
+      commit('library', { ...content, assets })
+      setNotice(`已添加标签「${tag}」 · ${validIds.length} 项`)
+      return
+    }
+    if (target.purpose !== 'all') {
+      const purpose = target.purpose
+      const labels = { reference: '参考素材', usable: '可用素材', unclassified: '未分类用途' } as const
+      const assets = content.assets.map(asset => {
+        if (!idSet.has(asset.id)) return asset
+        const purposes = purpose === 'unclassified' ? [] : [...new Set([...asset.purposes, purpose])]
+        return { ...asset, purposes }
+      })
+      commit('library', { ...content, assets })
+      setNotice(`已添加到「${labels[purpose]}」 · ${validIds.length} 项`)
+    }
+  }
   function removeSelected(pane: PaneId) {
     const c = workspaceRef.current.panes[pane].current
     if (c.view !== 'canvas' || c.module !== 'workbench' || !c.resourceId) return
@@ -239,7 +326,72 @@ function useController(initial: Workspace, health: Health | null, temporary: boo
     })
   }, [workspace.panes, state.content])
 
+  function applyTab(tab: WorkspaceTab) {
+    setActiveTabId(tab.id)
+    setInspected({ ...tab.inspected })
+    setWorkspace(current => constrainWidth({
+      ...current,
+      split: tab.split,
+      ratio: tab.ratio,
+      activePane: tab.activePane,
+      panes: structuredClone(tab.panes),
+    }, widthRef.current))
+  }
+  function switchTab(id: string) {
+    if (id === activeTabIdRef.current) return
+    const target = tabsRef.current.find(tab => tab.id === id)
+    if (!target) return
+    afterEdit(() => {
+      const currentId = activeTabIdRef.current
+      const snapshot = snapshotTab(currentId, workspaceRef.current, inspectedRef.current)
+      setTabs(list => list.map(tab => tab.id === currentId ? snapshot : tab))
+      applyTab(target)
+    })
+  }
+  function openTab(context?: PaneContext) {
+    afterEdit(() => {
+      const currentId = activeTabIdRef.current
+      const snapshot = snapshotTab(currentId, workspaceRef.current, inspectedRef.current)
+      const id = `tab-${nextTabNumber.current++}`
+      const primary = context ? structuredClone(context) : freshContext('workbench')
+      const created: WorkspaceTab = {
+        id,
+        split: false,
+        ratio: 0.5,
+        activePane: 'left',
+        panes: {
+          left: { current: primary, recent: {} },
+          right: { current: freshContext('library'), recent: {} },
+        },
+        inspected: { left: null, right: null },
+      }
+      setTabs(list => [...list.map(tab => tab.id === currentId ? snapshot : tab), created])
+      applyTab(created)
+    })
+  }
+  function closeTab(id: string) {
+    const list = tabsRef.current
+    if (list.length <= 1) return
+    const index = list.findIndex(tab => tab.id === id)
+    if (index < 0) return
+    if (id !== activeTabIdRef.current) {
+      setTabs(current => current.filter(tab => tab.id !== id))
+      return
+    }
+    afterEdit(() => {
+      const next = list[index - 1] ?? list[index + 1]
+      if (!next) return
+      setTabs(current => current.filter(tab => tab.id !== id))
+      applyTab(next)
+    })
+  }
+
+  const liveTabs = tabs.map(tab => tab.id === activeTabId
+    ? { ...tab, split: workspace.split, ratio: workspace.ratio, activePane: workspace.activePane, panes: workspace.panes, inspected }
+    : tab)
+
   return { workspace, setWorkspace, health, content: state.content, contentRef, histories: state.histories, editor, overlay, inspector, inspected, notice, saveState, saveError, width,
+    tabs: liveTabs, activeTabId, switchTab, openTab, closeTab, assetTransfer, setAssetTransfer, dropAssetsToContext,
     setNotice, setInspector, separateSmartFolders, setSeparateSmartFolders, navigatePane, focusPane, patchPane, filter, switchView, split, openOverlay, closeOverlay, preview, inspect, history, select, addToBoard, removeSelected,
     startEditor, createNote, finishEditor, completeInbox, organizeSelected, commit, afterEdit, newBoard,
     editDraft: (draft: string) => { if (editorRef.current) setEditor({ ...editorRef.current, draft }) },

@@ -75,7 +75,7 @@ function registerIPC(): void {
 function createWindow(): void {
   window = new BrowserWindow({
     width: 1440, height: 900, minWidth: 780, minHeight: 600, title: '素材工作台',
-    titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 15 }, show: false,
+    titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 12 }, show: false,
     webPreferences: { preload: join(directory, '../preload/index.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true, allowRunningInsecureContent: false, spellcheck: false },
   })
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))

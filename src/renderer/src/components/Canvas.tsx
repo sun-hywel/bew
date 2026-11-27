@@ -6,7 +6,7 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Hand, Maximize, Minus, MousePointer2, Plus, Redo2, StickyNote, Trash2, Type, Undo2 } from 'lucide-react'
-import type { PaneId } from '../../../shared/contracts'
+import { contextSchema, type PaneId } from '../../../shared/contracts'
 import type { BoardItem } from '../../../shared/demo'
 import { useWorkbench } from '../hooks/useWorkbench'
 import { IconButton } from './controls'
@@ -15,7 +15,19 @@ import { Input } from './ui/input'
 import { Textarea } from './ui/textarea'
 import { ASSET_DRAG } from './Sidebar'
 
-type Gesture = { kind: 'move' | 'pan'; pointer: number; startX: number; startY: number; dx: number; dy: number; items: string[] }
+type Gesture = { kind: 'move' | 'pan'; pointer: number; startX: number; startY: number; dx: number; dy: number; items: string[]; assetIds: string[]; outside: boolean }
+
+function findDropTarget(clientX: number, clientY: number, sourcePane: PaneId): HTMLElement | null {
+  for (const element of document.elementsFromPoint(clientX, clientY)) {
+    if (!(element instanceof HTMLElement)) continue
+    const target = element.closest<HTMLElement>('[data-asset-drop-key]')
+    if (!target) continue
+    if (target.dataset.assetDropPane === sourcePane) continue
+    return target
+  }
+  return null
+}
+
 export function Canvas({ pane }: { pane: PaneId }) {
   const w = useWorkbench(), c = w.workspace.panes[pane].current
   const board = w.content.boards.find(b => b.id === c.resourceId)
@@ -55,9 +67,12 @@ export function Canvas({ pane }: { pane: PaneId }) {
         if (!c.selected.includes(item.id)) w.select(pane, item.id)
       } else if (!pan) w.patchPane(pane, { selected: [] })
       const selected = item && c.selected.includes(item.id) ? c.selected : item ? [item.id] : []
+      const assetIds = !pan && board
+        ? [...new Set(board.items.filter(entry => selected.includes(entry.id) && entry.type === 'image' && entry.assetId).map(entry => entry.assetId!))]
+        : []
       if (pan || item) {
         event.currentTarget.setPointerCapture(event.pointerId)
-        setGesture({ kind: pan ? 'pan' : 'move', pointer: event.pointerId, startX: event.clientX, startY: event.clientY, dx: 0, dy: 0, items: selected })
+        setGesture({ kind: pan ? 'pan' : 'move', pointer: event.pointerId, startX: event.clientX, startY: event.clientY, dx: 0, dy: 0, items: selected, assetIds, outside: false })
       }
     })
     if (item || event.button === 1) event.preventDefault()
@@ -65,12 +80,59 @@ export function Canvas({ pane }: { pane: PaneId }) {
   function pointerMove(event: React.PointerEvent) {
     const g = gestureRef.current
     if (!g || g.pointer !== event.pointerId) return
-    setGesture({ ...g, dx: event.clientX - g.startX, dy: event.clientY - g.startY })
+    const rect = surface.current!.getBoundingClientRect()
+    const outside = g.kind === 'move' && g.assetIds.length > 0 && (
+      event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom
+    )
+    if (outside) {
+      const target = findDropTarget(event.clientX, event.clientY, pane)
+      const firstAsset = w.contentRef.current.assets.find(asset => asset.id === g.assetIds[0])
+      const label = g.assetIds.length > 1 ? `${g.assetIds.length} 项素材` : firstAsset?.name ?? '图片素材'
+      w.setAssetTransfer({
+        sourcePane: pane,
+        assetIds: g.assetIds,
+        label,
+        thumbnail: firstAsset?.image,
+        x: event.clientX,
+        y: event.clientY,
+        targetKey: target?.dataset.assetDropKey ?? null,
+        targetLabel: target?.dataset.assetDropLabel ?? null,
+      })
+    } else if (g.outside) {
+      w.setAssetTransfer(null)
+    }
+    setGesture({ ...g, dx: event.clientX - g.startX, dy: event.clientY - g.startY, outside })
   }
-  function pointerUp() {
+  function pointerUp(event: React.PointerEvent) {
     const g = gestureRef.current
     if (!g) return
     setGesture(null)
+    if (g.outside) {
+      w.setAssetTransfer(null)
+      const target = findDropTarget(event.clientX, event.clientY, pane)
+      if (!target) return
+      if (target.dataset.assetDropKind === 'canvas') {
+        const targetPane = target.dataset.assetDropPane as PaneId | undefined
+        const targetBoardId = target.dataset.assetDropBoard
+        if (targetPane && targetBoardId) {
+          const rect = target.getBoundingClientRect()
+          const targetCamera = w.workspace.panes[targetPane].current.camera
+          w.addToBoard(targetPane, targetBoardId, g.assetIds, {
+            x: (event.clientX - rect.left - targetCamera.x) / targetCamera.zoom,
+            y: (event.clientY - rect.top - targetCamera.y) / targetCamera.zoom,
+          })
+        }
+        return
+      }
+      const rawContext = target.dataset.assetDropContext
+      if (rawContext) {
+        try {
+          const parsed = contextSchema.safeParse(JSON.parse(rawContext))
+          if (parsed.success) w.dropAssetsToContext(g.assetIds, parsed.data)
+        } catch { /* ignore invalid drop context */ }
+      }
+      return
+    }
     if (Math.abs(g.dx) + Math.abs(g.dy) < 3) return
     if (g.kind === 'pan') w.patchPane(pane, { camera: { ...c.camera, x: c.camera.x + g.dx, y: c.camera.y + g.dy } })
     else {
@@ -102,8 +164,9 @@ export function Canvas({ pane }: { pane: PaneId }) {
     } catch { w.setNotice('未识别的素材引用；未修改画板') }
   }
   const camera = { ...c.camera, x: c.camera.x + (gesture?.kind === 'pan' ? gesture.dx : 0), y: c.camera.y + (gesture?.kind === 'pan' ? gesture.dy : 0) }
-  return <div className={`canvas ${tool === 'hand' ? 'is-hand' : ''} ${dropOver ? 'is-drop-over' : ''}`} ref={surface} data-testid={`canvas-${pane}`} aria-label="演示画布" tabIndex={0} onPointerDown={e => pointerDown(e)} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={() => setGesture(null)} onKeyDownCapture={e => {
-    if (e.key === 'Escape' && gesture) { e.preventDefault(); e.stopPropagation(); setGesture(null) }
+  const transferHover = w.assetTransfer?.targetKey === `canvas:${pane}`
+  return <div className={`canvas ${tool === 'hand' ? 'is-hand' : ''} ${dropOver || transferHover ? 'is-drop-over' : ''}`} ref={surface} data-testid={`canvas-${pane}`} data-asset-drop-key={board ? `canvas:${pane}` : undefined} data-asset-drop-kind={board ? 'canvas' : undefined} data-asset-drop-pane={pane} data-asset-drop-board={board?.id} data-asset-drop-label={board?.name ?? '画板'} aria-label="演示画布" tabIndex={0} onPointerDown={e => pointerDown(e)} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={() => { setGesture(null); w.setAssetTransfer(null) }} onKeyDownCapture={e => {
+    if (e.key === 'Escape' && gesture) { e.preventDefault(); e.stopPropagation(); setGesture(null); w.setAssetTransfer(null) }
     if (e.target !== e.currentTarget || e.nativeEvent.isComposing) return
     if (e.key.toLowerCase() === 'v') setTool('select')
     if (e.key.toLowerCase() === 'h') setTool('hand')
@@ -112,10 +175,11 @@ export function Canvas({ pane }: { pane: PaneId }) {
     <div className="canvas-caption" aria-hidden="true">{board?.description}</div>
     <div className="canvas-world" style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})` }}>{items.map(item => {
       const asset = w.content.assets.find(a => a.id === item.assetId)
-      const offset = gesture?.kind === 'move' && gesture.items.includes(item.id) ? { x: gesture.dx / c.camera.zoom, y: gesture.dy / c.camera.zoom } : { x: 0, y: 0 }
+      const moving = gesture?.kind === 'move' && gesture.items.includes(item.id)
+      const offset = moving && !gesture.outside ? { x: gesture.dx / c.camera.zoom, y: gesture.dy / c.camera.zoom } : { x: 0, y: 0 }
       const ownEditor = edit?.item.id === item.id
       const locked = !ownEditor && w.editor?.boardId === board?.id && w.editor?.item.id === item.id
-      return <div key={item.id} className={`board-object object-${item.type} ${c.selected.includes(item.id) ? 'is-selected' : ''}`} style={{ left: item.x + offset.x, top: item.y + offset.y, width: item.width, minHeight: item.height, height: item.type === 'image' ? item.height : undefined }} onPointerDown={e => { e.stopPropagation(); if (!locked) pointerDown(e, item) }} onDoubleClick={e => { e.stopPropagation(); if (item.type === 'image' && item.assetId) w.preview(pane, item.assetId); else if (!locked) w.startEditor(pane, item) }} role="group" aria-label={item.type === 'image' ? `${asset?.name ?? '不可用图片'}，图片实例` : item.type === 'note' ? '便签' : '文字'}>
+      return <div key={item.id} className={`board-object object-${item.type} ${c.selected.includes(item.id) ? 'is-selected' : ''} ${moving && gesture.outside ? 'is-transferring' : ''}`} style={{ left: item.x + offset.x, top: item.y + offset.y, width: item.width, minHeight: item.height, height: item.type === 'image' ? item.height : undefined }} onPointerDown={e => { e.stopPropagation(); if (!locked) pointerDown(e, item) }} onDoubleClick={e => { e.stopPropagation(); if (item.type === 'image' && item.assetId) w.preview(pane, item.assetId); else if (!locked) w.startEditor(pane, item) }} role="group" aria-label={item.type === 'image' ? `${asset?.name ?? '不可用图片'}，图片实例` : item.type === 'note' ? '便签' : '文字'}>
         {item.type === 'image' ? <img src={asset?.image} alt={asset?.name ?? '图片不可用'} draggable={false} /> : ownEditor ? <NoteEditor /> : <div className="board-text">{item.text || '空白文字'}{locked && <span className="editing-lock">另一栏正在编辑</span>}</div>}
         {c.selected.includes(item.id) && !ownEditor && <span className="object-selection" aria-hidden="true"><i /><i /><i /><i /></span>}
       </div>

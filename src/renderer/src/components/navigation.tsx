@@ -4,7 +4,7 @@
  * [POS]: Sidebar 与设计系统示例共用的导航组合；不持有业务路由或数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
-import { Children, useState, type ReactNode, type DragEventHandler } from 'react'
+import { Children, useState, type DragEventHandler, type MouseEventHandler, type ReactNode } from 'react'
 import { ChevronDown, type LucideIcon } from 'lucide-react'
 import { Button } from './ui/button'
 
@@ -17,6 +17,6 @@ export function NavSection({ id, label, action, empty: emptyProp, emptyLabel = '
   </section>
 }
 
-export function NavigationItem({ label, icon: Icon, current = false, count, testId, other = false, onClick, onDragStart }: { label: string; icon: LucideIcon; current?: boolean; count?: number; testId?: string; other?: boolean; onClick: () => void; onDragStart?: DragEventHandler<HTMLButtonElement> }) {
-  return <Button variant="ghost" className={`nav-item ${current ? 'is-current' : ''}`} data-testid={testId} aria-current={current ? 'page' : undefined} title={onDragStart ? `${label} · 拖到内容两侧分屏` : label} data-drag-label={label} onClick={onClick} draggable={!!onDragStart} onDragStart={onDragStart}><Icon size={16} strokeWidth={1.6} /><span className="nav-item-label">{label}</span>{other && <span className="other-pane-dot" aria-hidden="true" title="另一栏已打开" />}{count !== undefined && <span className="nav-number">{count}</span>}</Button>
+export function NavigationItem({ label, icon: Icon, current = false, count, testId, other = false, dropOver = false, dropKey, dropContext, onClick, onAuxClick, onDragStart, onDragOver, onDragLeave, onDrop }: { label: string; icon: LucideIcon; current?: boolean; count?: number; testId?: string; other?: boolean; dropOver?: boolean; dropKey?: string; dropContext?: string; onClick: MouseEventHandler<HTMLButtonElement>; onAuxClick?: MouseEventHandler<HTMLButtonElement>; onDragStart?: DragEventHandler<HTMLButtonElement>; onDragOver?: DragEventHandler<HTMLButtonElement>; onDragLeave?: DragEventHandler<HTMLButtonElement>; onDrop?: DragEventHandler<HTMLButtonElement> }) {
+  return <Button variant="ghost" className={`nav-item ${current ? 'is-current' : ''} ${dropOver ? 'is-drop-over' : ''}`} data-testid={testId} data-asset-drop-key={dropKey} data-asset-drop-label={dropKey ? label : undefined} data-asset-drop-context={dropContext} aria-current={current ? 'page' : undefined} title={onDragStart ? `${label} · 拖到内容两侧分屏或拖到顶部新开标签` : label} data-drag-label={label} onClick={onClick} onAuxClick={onAuxClick} draggable={!!onDragStart} onDragStart={onDragStart} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}><Icon size={16} strokeWidth={1.6} /><span className="nav-item-label">{label}</span>{other && <span className="other-pane-dot" aria-hidden="true" title="另一栏已打开" />}{count !== undefined && <span className="nav-number">{count}</span>}</Button>
 }

@@ -400,8 +400,8 @@ test('单行工具栏、窄窗搜索与双栏控件不重叠', async () => {
   await page.getByTestId('nav-library').click()
   const left = page.getByTestId('pane-left')
   const top = (await left.getByTestId('pane-toolbar-left').boundingBox())!
-  expect(top.y).toBeLessThanOrEqual(1); expect(top.height).toBe(56)
-  expect((await left.locator('.pane-content').boundingBox())!.y).toBe(56)
+  expect(top.y).toBeGreaterThanOrEqual(40); expect(top.height).toBe(48)
+  expect((await left.locator('.pane-content').boundingBox())!.y).toBeCloseTo(top.y + top.height, 0)
   await page.screenshot({ path: test.info().outputPath('toolbar-single-row.png') })
   await page.getByRole('button', { name: '打开双栏', exact: true }).click()
   const right = page.getByTestId('pane-right')

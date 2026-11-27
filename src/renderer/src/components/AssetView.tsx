@@ -4,16 +4,18 @@
  * [POS]: 浏览与选择层；从不把板实例去重成新的素材记录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
-import { useLayoutEffect, useRef, type MouseEvent, type DragEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type MouseEvent, type DragEvent } from 'react'
 import { ArrowUpRight, Check, Image, Info, Layers2, Plus, Scan, Search } from 'lucide-react'
 import type { PaneId } from '../../../shared/contracts'
-import { visibleAssets, type DemoAsset } from '../../../shared/demo'
-import { useWorkbench } from '../hooks/useWorkbench'
+import { folders, visibleAssets, type DemoAsset } from '../../../shared/demo'
+import { canAcceptAssetDrop, useWorkbench } from '../hooks/useWorkbench'
 import { Button } from './ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from './ui/dropdown-menu'
-import { ASSET_DRAG } from './Sidebar'
+import { ASSET_DRAG, parseAssetDrag } from './Sidebar'
 import { EmptyState } from './controls'
 import { AssetBatchBar } from './AssetBatchBar'
+
+let draggingFromPane: PaneId | null = null
 
 export function BoardHome({ pane }: { pane: PaneId }) {
   const w = useWorkbench()
@@ -27,7 +29,17 @@ export function AssetView({ pane }: { pane: PaneId }) {
   const assets = visibleAssets(w.content, c)
   const board = w.content.boards.find(b => b.id === c.resourceId)
   const scroller = useRef<HTMLDivElement>(null)
+  const [dropOver, setDropOver] = useState(false)
   const key = `${c.module}:${c.resourceId}:${c.view}`
+  const acceptsDrop = canAcceptAssetDrop(c)
+  const dropTargetKey = acceptsDrop ? `asset-view:${pane}` : undefined
+  const dropTargetLabel = c.module === 'workbench'
+    ? board?.name ?? '画板'
+    : c.module === 'inbox'
+      ? '待整理'
+      : folders.find(f => f.id === c.resourceId)?.name
+        ?? (c.query.startsWith('#') ? c.query.slice(1) : ({ reference: '参考素材', usable: '可用素材', unclassified: '未分类用途', all: '全部素材' })[c.purpose])
+  const transferHover = Boolean(dropTargetKey && w.assetTransfer?.targetKey === dropTargetKey)
   useLayoutEffect(() => { if (scroller.current) scroller.current.scrollTop = c.scroll[c.view === 'list' ? 'list' : 'grid'] }, [key])
   function saveScroll() {
     const top = scroller.current!.scrollTop
@@ -50,8 +62,12 @@ export function AssetView({ pane }: { pane: PaneId }) {
     w.preview(pane, id)
   }
   function drag(event: DragEvent, id: string) {
+    draggingFromPane = pane
     event.dataTransfer.setData(ASSET_DRAG, JSON.stringify(c.selected.includes(id) ? c.selected : [id]))
     event.dataTransfer.effectAllowed = 'copy'
+  }
+  function dragEnd() {
+    draggingFromPane = null
   }
   function selection(asset: DemoAsset) {
     return <Button variant="ghost" className="asset-action tile-check" aria-label={`选择 ${asset.name}`} aria-pressed={c.selected.includes(asset.id)} title={preferences.shiftClick ? '选择图片 · Shift 连选' : '选择图片'} onClick={event => activate(event, asset.id, true)}><span aria-hidden="true"><Check size={12} /></span></Button>
@@ -61,9 +77,22 @@ export function AssetView({ pane }: { pane: PaneId }) {
     return <Button variant="ghost" className="asset-action tile-details" aria-label={`查看 ${asset.name} 的详情`} aria-pressed={active} aria-controls="workbench-inspector" title="查看详情" onClick={() => w.inspect(pane, asset.id)}><span aria-hidden="true"><Info size={16} /></span></Button>
   }
   function image(asset: DemoAsset) {
-    return <Button variant="ghost" className={c.view === 'list' ? 'list-asset' : 'asset-image'} aria-label={`${selecting ? '切换选择' : '预览'} ${asset.name}`} title={selecting ? '点击加减选择 · 双击放大' : '点击放大'} onClick={event => activate(event, asset.id)} onDoubleClick={event => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey) w.preview(pane, asset.id) }} draggable onDragStart={event => drag(event, asset.id)}><img src={asset.image} alt="" loading="lazy" />{c.view === 'list' && <span>{asset.name}</span>}</Button>
+    return <Button variant="ghost" className={c.view === 'list' ? 'list-asset' : 'asset-image'} aria-label={`${selecting ? '切换选择' : '预览'} ${asset.name}`} title={selecting ? '点击加减选择 · 双击放大' : '点击放大'} onClick={event => activate(event, asset.id)} onDoubleClick={event => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey) w.preview(pane, asset.id) }} draggable onDragStart={event => drag(event, asset.id)} onDragEnd={dragEnd}><img src={asset.image} alt="" loading="lazy" />{c.view === 'list' && <span>{asset.name}</span>}</Button>
   }
-  return <><div ref={scroller} className={`asset-scroll ${c.view === 'list' ? 'list-scroll' : ''} ${c.selected.length ? 'has-selection' : ''}`} onScroll={saveScroll} onClick={event => {
+  return <><div ref={scroller} className={`asset-scroll ${c.view === 'list' ? 'list-scroll' : ''} ${c.selected.length ? 'has-selection' : ''} ${dropOver || transferHover ? 'is-drop-over' : ''}`} data-asset-drop-key={dropTargetKey} data-asset-drop-pane={pane} data-asset-drop-label={dropTargetKey ? dropTargetLabel : undefined} data-asset-drop-context={acceptsDrop ? JSON.stringify(c) : undefined} onScroll={saveScroll} onDragOver={acceptsDrop ? event => {
+    if (!event.dataTransfer.types.includes(ASSET_DRAG) || draggingFromPane === pane) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+    setDropOver(true)
+  } : undefined} onDragLeave={acceptsDrop ? event => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropOver(false)
+  } : undefined} onDrop={acceptsDrop ? event => {
+    if (!event.dataTransfer.types.includes(ASSET_DRAG) || draggingFromPane === pane) return
+    event.preventDefault()
+    setDropOver(false)
+    const ids = parseAssetDrag(event)
+    if (ids) w.dropAssetsToContext(ids, c, { pane })
+  } : undefined} onClick={event => {
     if (preferences.clearOnBlank && c.selected.length && !(event.target as HTMLElement).closest('[data-asset-item],button,input,[role="menu"]')) w.patchPane(pane, { selected: [] })
   }}>
     {!assets.length ? <EmptyState icon={c.query || c.purpose !== 'all' ? Search : Image} title={c.query || c.purpose !== 'all' ? '没有匹配的素材' : c.module === 'inbox' ? '已整理完' : '这里还没有图片'} action={c.query || c.purpose !== 'all' ? <Button variant="outline" size="sm" onClick={() => w.filter(pane, { query: '', purpose: 'all' })}>清除筛选</Button> : <Button variant="outline" size="sm" onClick={() => w.navigatePane(pane, 'library', null)}>去素材库看看</Button>}>{c.query || c.purpose !== 'all' ? '试试其他关键词，或清除当前筛选。' : c.module === 'inbox' ? '素材仍保留在库中，随时可以找回来。' : '便签和文字仍在白板中；此集合只显示图片引用。'}</EmptyState> : c.view === 'list' ? <table className="asset-table">

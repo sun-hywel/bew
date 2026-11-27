@@ -4,18 +4,27 @@
  * [POS]: 稳定左导航；分组只折叠，条目导航到最后内容窗格，计数来自真实演示结果，真实目录写入仍由后续阶段接入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
-import { useState } from 'react'
+import { useState, type DragEvent } from 'react'
 import { ArrowUpRight, Folder, FolderCog, Hash, Inbox, Layers2, LayoutGrid, Plus, Settings2, Shapes, type LucideIcon } from 'lucide-react'
 import type { PaneContext } from '../../../shared/contracts'
 import { freshContext, navigate, updateContext } from '../../../shared/workspace'
 import { folders, visibleAssets } from '../../../shared/demo'
-import { useWorkbench } from '../hooks/useWorkbench'
+import { canAcceptAssetDrop, useWorkbench } from '../hooks/useWorkbench'
 import { Button } from './ui/button'
 import { IconButton } from './controls'
 import { NavSection, NavigationItem } from './navigation'
 
 export const NAV_DRAG = 'application/x-workbench-context'
 export const ASSET_DRAG = 'application/x-workbench-assets'
+export function parseAssetDrag(event: DragEvent): string[] | null {
+  try {
+    const raw = event.dataTransfer.getData(ASSET_DRAG)
+    if (!raw || raw.length > 16_000) return null
+    const ids: unknown = JSON.parse(raw)
+    if (!Array.isArray(ids) || !ids.length || ids.length > 128 || ids.some(id => typeof id !== 'string')) return null
+    return ids
+  } catch { return null }
+}
 export function dragContext(event: React.DragEvent, context: PaneContext) {
   const source = event.currentTarget as HTMLElement
   const label = source.dataset.dragLabel || source.textContent?.trim() || '所选视图'
@@ -32,6 +41,7 @@ export function dragContext(event: React.DragEvent, context: PaneContext) {
 export function Sidebar() {
   const w = useWorkbench(), active = w.workspace.panes[w.workspace.activePane].current
   const [showAllTags, setShowAllTags] = useState(false)
+  const [dropKey, setDropKey] = useState<string | null>(null)
   const tags = [...new Set(w.content.assets.flatMap(asset => asset.tags))]
     .map(name => ({ name, count: w.content.assets.filter(asset => asset.tags.includes(name)).length }))
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-CN'))
@@ -47,13 +57,47 @@ export function Sidebar() {
     const sameResource = active.module === context.module && active.resourceId === context.resourceId
     const current = sameResource && (context.resourceId !== null || context.module !== 'library' ||
       (active.purpose === context.purpose && (context.query.startsWith('#') ? active.query === context.query : !active.query.startsWith('#'))))
-    return <NavigationItem key={label} label={label} icon={Icon} current={current} count={count} testId={testId} other={other} onClick={() => open(context)} onDragStart={event => dragContext(event, context)} />
+    const acceptsDrop = canAcceptAssetDrop(context)
+    const itemDropKey = acceptsDrop ? `nav:${context.module}:${context.resourceId ?? ''}:${context.purpose}:${context.query}` : undefined
+    const isDropOver = Boolean(itemDropKey && (dropKey === itemDropKey || w.assetTransfer?.targetKey === itemDropKey))
+    return <NavigationItem
+      key={label}
+      label={label}
+      icon={Icon}
+      current={current}
+      count={count}
+      testId={testId}
+      other={other}
+      dropOver={isDropOver}
+      dropKey={itemDropKey}
+      dropContext={acceptsDrop ? JSON.stringify(context) : undefined}
+      onClick={event => { if (event.metaKey || event.ctrlKey) { event.preventDefault(); w.openTab(context) } else open(context) }}
+      onAuxClick={event => { if (event.button === 1) { event.preventDefault(); w.openTab(context) } }}
+      onDragStart={event => dragContext(event, context)}
+      onDragOver={acceptsDrop ? event => {
+        if (!event.dataTransfer.types.includes(ASSET_DRAG)) return
+        event.preventDefault()
+        event.dataTransfer.dropEffect = 'copy'
+        setDropKey(itemDropKey!)
+      } : undefined}
+      onDragLeave={acceptsDrop ? event => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropKey(prev => prev === itemDropKey ? null : prev)
+      } : undefined}
+      onDrop={acceptsDrop ? event => {
+        if (!event.dataTransfer.types.includes(ASSET_DRAG)) return
+        event.preventDefault()
+        event.stopPropagation()
+        setDropKey(null)
+        const ids = parseAssetDrag(event)
+        if (ids) w.dropAssetsToContext(ids, context)
+      } : undefined}
+    />
   }
   const smartItems = smartFolders.map(({ name, purpose }) => {
     const context = { ...freshContext('library'), purpose }
     return item({ label: name, icon: FolderCog, context, count: visibleAssets(w.content, context).length })
   })
-  return <aside className="sidebar" aria-label="主导航">
+  return <aside id="workbench-sidebar" className="sidebar" aria-label="主导航">
     <div className="brand"><div className="brand-mark"><Layers2 size={18} strokeWidth={1.5} /></div><div><strong>素材工作台</strong><span>个人素材空间</span></div></div>
     <nav className="sidebar-navigation" aria-label="素材与画板"><div className="nav-shortcuts">
       {item({ label: '全部', icon: LayoutGrid, context: freshContext('library'), count: w.content.assets.length, testId: 'nav-library' })}
