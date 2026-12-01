@@ -144,6 +144,8 @@ export function Workspace() {
               <Pane
                 key={id}
                 id={id}
+                splitPreviewSide={!w.workspace.split ? previewSide : null}
+                isReplacing={w.workspace.split && previewSide === id}
                 separator={
                   index === 0 && w.workspace.split ? (
                     <div
@@ -181,7 +183,6 @@ export function Workspace() {
                 width={w.width}
                 split={w.workspace.split}
                 ratio={w.workspace.ratio}
-                onDrop={splitDrop.drop}
               />
             )}
           </main>

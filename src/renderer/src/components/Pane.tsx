@@ -14,7 +14,17 @@ import { PaneToolbar } from './PaneToolbar'
 import { AssetView, BoardHome } from './AssetView'
 import { Canvas } from './Canvas'
 
-export function Pane({ id, separator }: { id: PaneId; separator: ReactNode }) {
+export function Pane({
+  id,
+  separator,
+  splitPreviewSide = null,
+  isReplacing = false,
+}: {
+  id: PaneId
+  separator: ReactNode
+  splitPreviewSide?: PaneId | null
+  isReplacing?: boolean
+}) {
   const w = useWorkbench()
   const c = w.workspace.panes[id].current
   const active = id === w.workspace.activePane
@@ -25,8 +35,11 @@ export function Pane({ id, separator }: { id: PaneId; separator: ReactNode }) {
     <Fragment>
       <section
         className={cn(
-          'pane @container relative flex min-h-0 min-w-0 flex-col bg-kumo-base outline-none',
+          'pane @container relative flex min-h-0 min-w-0 flex-col bg-kumo-base outline-none transition-[transform,width,opacity] duration-200 ease-out',
           active && 'is-focused',
+          splitPreviewSide === 'left' && 'w-1/2 translate-x-full border-l border-kumo-line',
+          splitPreviewSide === 'right' && 'w-1/2 border-r border-kumo-line',
+          isReplacing && 'opacity-25 scale-[0.985]',
         )}
         data-pane={id}
         data-testid={`pane-${id}`}
