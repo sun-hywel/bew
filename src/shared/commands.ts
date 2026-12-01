@@ -12,7 +12,7 @@ export type ContentAction =
   | { type: 'commit'; domain: string; content: DemoContent }
   | { type: 'undo' | 'redo'; domain: string }
   | { type: 'add-board'; board: DemoBoard }
-  | { type: 'sync-library'; assets: LibraryAsset[]; folders: LibraryFolder[]; recordHistory?: boolean }
+  | { type: 'sync-library'; assets: LibraryAsset[]; folders: LibraryFolder[]; boards?: DemoBoard[]; recordHistory?: boolean }
 type Slice = DemoContent['assets'] | DemoContent['boards'][number]
 const slice = (c: DemoContent, domain: string): Slice | undefined => domain === 'library' ? c.assets : c.boards.find(b => b.id === domain)
 const replace = (c: DemoContent, domain: string, value: Slice): DemoContent => domain === 'library'
@@ -22,7 +22,12 @@ const replace = (c: DemoContent, domain: string, value: Slice): DemoContent => d
 export function contentReducer(state: HistoryState, action: ContentAction): HistoryState {
   if (action.type === 'add-board') return { ...state, content: { ...state.content, boards: [...state.content.boards, action.board] } }
   if (action.type === 'sync-library') {
-    const nextContent = { ...state.content, assets: action.assets, folders: action.folders }
+    const nextContent = {
+      ...state.content,
+      assets: action.assets,
+      folders: action.folders,
+      ...(action.boards !== undefined ? { boards: action.boards } : {}),
+    }
     if (!action.recordHistory || JSON.stringify(state.content.assets) === JSON.stringify(action.assets)) {
       return { ...state, content: nextContent }
     }

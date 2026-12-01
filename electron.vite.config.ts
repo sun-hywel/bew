@@ -16,6 +16,7 @@ export default defineConfig({
     base: './',
     resolve: { alias: { '@': fileURLToPath(new URL('./src/renderer/src', import.meta.url)) } },
     plugins: [react(), tailwindcss()],
+    define: { 'process.env.IS_PREACT': JSON.stringify('false') },
     server: { host: '127.0.0.1', port: 5173, strictPort: true, hmr: false },
   },
 })

@@ -188,4 +188,30 @@ test('阶段 2 闭环：真实导入、原件不动、浏览/多选/预览、整
   await expect.poll(() => pane2.locator('.asset-image img').evaluateAll(nodes =>
     nodes.every(n => (n as HTMLImageElement).complete && (n as HTMLImageElement).naturalWidth > 0),
   )).toBe(true)
+
+  // 6. 阶段 3 闭环：新建 Excalidraw 生产画板、插入真实素材引用、重命名并重启保留
+  await page.getByRole('button', { name: '新建画板', exact: true }).click()
+  await expect(pane2.getByTestId('canvas-left').locator('.excalidraw')).toBeVisible()
+  await nav2.getByRole('button', { name: '画板操作 未命名画板 1', exact: true }).click({ force: true })
+  await page.getByRole('menuitem', { name: '重命名画板', exact: true }).click()
+  await page.getByRole('textbox', { name: '画板名称' }).fill('主页参考板')
+  await page.getByRole('button', { name: '保存名称', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(nav2.getByRole('button', { name: '主页参考板', exact: true })).toBeVisible()
+
+  await pane2.getByRole('button', { name: '插入', exact: true }).click()
+  const insertDialog = page.getByRole('dialog')
+  await insertDialog.getByRole('button', { name: '插入选择 建筑立面参考', exact: true }).click()
+  await insertDialog.getByRole('button', { name: '加入画板', exact: true }).click()
+  await page.keyboard.press('Escape')
+  await expect(pane2.getByText('1 项引用')).toBeVisible()
+
+  await app.close()
+  await launch()
+  const nav3 = page.getByRole('complementary', { name: '主导航' })
+  const pane3 = page.getByTestId('pane-left')
+  await expect(nav3.getByRole('button', { name: '主页参考板', exact: true })).toBeVisible()
+  await nav3.getByRole('button', { name: '主页参考板', exact: true }).click()
+  await expect(pane3.getByTestId('canvas-left').locator('.excalidraw')).toBeVisible()
+  await expect(pane3.getByText('1 项引用')).toBeVisible()
 })

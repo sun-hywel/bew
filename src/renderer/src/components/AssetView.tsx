@@ -1,28 +1,112 @@
 /**
- * [INPUT]: 依赖 useWorkbench、lib/drag、lib/context-display、shared/demo 与设计系统控件。
+ * [INPUT]: 依赖 useWorkbench、lib/drag、lib/context-display、shared/demo 与 @cloudflare/kumo 控件。
  * [OUTPUT]: 提供 BoardHome 与 AssetView（网格/列表、单击预览、角标多选、独立详情入口与素材拖放）。
  * [POS]: 浏览与选择层；从不把画板实例去重成新的素材记录。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { useLayoutEffect, useRef, useState, type MouseEvent, type DragEvent } from 'react'
 import { ArrowUpRight, Check, Image, ImagePlus, Info, Layers2, Plus, Scan, Search, Trash2 } from 'lucide-react'
+import { Badge, Button, DropdownMenu, LayerCard } from '@cloudflare/kumo'
 import type { PaneId } from '../../../shared/contracts'
 import { visibleAssets, type DemoAsset } from '../../../shared/demo'
 import { useWorkbench } from '../hooks/useWorkbench'
 import { ASSET_DRAG, canAcceptAssetDrop, getAssetDragSourcePane, parseAssetDrag, setAssetDragSourcePane } from '../lib/drag'
 import { describeContextTitle } from '../lib/context-display'
-import { Button } from './ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from './ui/dropdown-menu'
+import { cn } from '../lib/utils'
 import { EmptyState } from './controls'
 import { AssetBatchBar } from './AssetBatchBar'
 
 export function BoardHome({ pane }: { pane: PaneId }) {
   const w = useWorkbench()
-  return <div className="board-home"><div className="home-heading"><div><span className="eyebrow">你的思考空间</span><h2>工作台</h2><p>把参考放在一起，让想法慢慢成形。</p></div><Button size="sm" onClick={() => w.newBoard()}><Plus size={15} />新建演示画板</Button></div><div className="section-heading"><span>画板</span><span>{w.content.boards.length}</span></div><div className="board-grid">{w.content.boards.map(board => <Button variant="ghost" key={board.id} className="board-card" onClick={() => w.navigatePane(pane, 'workbench', board.id)}><div className="board-thumbnail">{board.items.filter(i => i.type === 'image').slice(0, 3).map((item, index) => <img key={item.id} src={w.content.assets.find(a => a.id === item.assetId)?.image} alt="" className={`mini-image mini-${index}`} />)}<span className="mini-note">{board.items.find(i => i.type === 'note')?.text ?? '留一个想法…'}</span></div><div className="board-card-info"><span><strong>{board.name}</strong><small>{board.items.filter(i => i.type === 'image').length} 个图片实例 · 演示画板</small></span><ArrowUpRight size={15} /></div></Button>)}</div><div className="home-bottom"><Layers2 size={16} /><span>从空白开始，或者先去素材库看看。</span><Button variant="link" size="sm" onClick={() => w.navigatePane(pane, 'library')}>浏览素材<ArrowUpRight size={13} /></Button></div></div>
+  return (
+    <div className="flex flex-1 flex-col overflow-y-auto px-6 py-8 @[560px]:px-10">
+      <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <span className="text-[11px] font-medium tracking-wider text-kumo-subtle uppercase">你的思考空间</span>
+          <h2 className="mt-1 text-2xl font-semibold tracking-tight text-kumo-strong">工作台</h2>
+          <p className="mt-1 text-xs text-kumo-subtle">把参考放在一起，让想法慢慢成形。</p>
+        </div>
+        <Button variant="primary" size="sm" onClick={() => w.newBoard()}>
+          <Plus size={15} className="mr-1" />
+          {w.persistentLibrary ? '新建画板' : '新建演示画板'}
+        </Button>
+      </div>
+
+      <div className="mb-3 flex items-center justify-between text-xs font-medium text-kumo-subtle">
+        <span>画板</span>
+        <Badge variant="secondary">{w.content.boards.length}</Badge>
+      </div>
+
+      {w.content.boards.length ? (
+        <div className="grid grid-cols-1 gap-4 @[520px]:grid-cols-2 @[860px]:grid-cols-3">
+          {w.content.boards.map(board => (
+            <LayerCard
+              key={board.id}
+              className="group cursor-pointer overflow-hidden transition-shadow hover:shadow-md"
+            >
+              <button
+                type="button"
+                className="flex w-full flex-col text-left focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                onClick={() => w.navigatePane(pane, 'workbench', board.id)}
+              >
+                <div className="relative h-44 w-full overflow-hidden bg-kumo-recessed">
+                  {board.items.filter(i => i.type === 'image').slice(0, 3).map((item, index) => {
+                    const src = w.content.assets.find(a => a.id === item.assetId)?.thumbnail
+                    const pos = index === 0 ? 'left-[10%] -rotate-2' : index === 1 ? 'left-[35%] rotate-1' : 'left-[60%] -rotate-1'
+                    return src ? (
+                      <img
+                        key={item.id}
+                        src={src}
+                        alt=""
+                        className={cn('absolute top-[18%] h-[58%] w-[29%] rounded object-cover shadow-sm', pos)}
+                      />
+                    ) : null
+                  })}
+                  <span className="absolute left-[49%] top-[56%] h-[70px] w-[36%] rotate-2 overflow-hidden rounded border border-kumo-line bg-kumo-base p-2.5 text-[10px] leading-relaxed text-kumo-default shadow-xs">
+                    {board.items.find(i => i.type === 'note')?.text ?? '留一个想法…'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 bg-kumo-base px-4 py-3">
+                  <span className="min-w-0">
+                    <strong className="block truncate text-sm font-medium text-kumo-strong">{board.name}</strong>
+                    <small className="block truncate text-[11px] text-kumo-subtle">
+                      {board.items.filter(i => i.type === 'image').length} 个图片实例 · {w.persistentLibrary ? 'Excalidraw 画板' : '演示画板'}
+                    </small>
+                  </span>
+                  <ArrowUpRight size={15} className="shrink-0 text-kumo-subtle transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                </div>
+              </button>
+            </LayerCard>
+          ))}
+        </div>
+      ) : (
+        <EmptyState
+          icon={Layers2}
+          title="还没有画板"
+          action={
+            <Button variant="primary" size="sm" onClick={() => w.newBoard()}>
+              <Plus size={14} className="mr-1" />新建画板
+            </Button>
+          }
+        >
+          新建一块生产白板，从素材库拖入图片参考、记录想法，关闭重开后自动保存。
+        </EmptyState>
+      )}
+
+      <div className="mt-8 flex items-center gap-2 border-t border-kumo-hairline pt-4 text-xs text-kumo-subtle">
+        <Layers2 size={15} />
+        <span>从空白开始，或者先去素材库看看。</span>
+        <Button variant="ghost" size="xs" className="text-kumo-link" onClick={() => w.navigatePane(pane, 'library')}>
+          浏览素材<ArrowUpRight size={13} className="ml-0.5" />
+        </Button>
+      </div>
+    </div>
+  )
 }
 
 export function AssetView({ pane }: { pane: PaneId }) {
-  const w = useWorkbench(), c = w.workspace.panes[pane].current
+  const w = useWorkbench()
+  const c = w.workspace.panes[pane].current
   const preferences = w.workspace.interaction
   const selecting = preferences.singleClick === 'select'
   const assets = visibleAssets(w.content, c)
@@ -34,17 +118,28 @@ export function AssetView({ pane }: { pane: PaneId }) {
   const dropTargetKey = acceptsDrop ? `asset-view:${pane}` : undefined
   const dropTargetLabel = describeContextTitle(c, w.content.boards, w.content.folders, { tagPrefix: false })
   const transferHover = Boolean(dropTargetKey && w.assetTransfer?.targetKey === dropTargetKey)
-  useLayoutEffect(() => { if (scroller.current) scroller.current.scrollTop = c.scroll[c.view === 'list' ? 'list' : 'grid'] }, [key])
+
+  useLayoutEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = c.scroll[c.view === 'list' ? 'list' : 'grid']
+  }, [key])
+
   function saveScroll() {
     const top = scroller.current!.scrollTop
-    if (top !== c.scroll[c.view === 'list' ? 'list' : 'grid']) w.patchPane(pane, { scroll: { ...c.scroll, [c.view]: top } })
+    if (top !== c.scroll[c.view === 'list' ? 'list' : 'grid']) {
+      w.patchPane(pane, { scroll: { ...c.scroll, [c.view]: top } })
+    }
   }
-  function instances(assetId: string) { return board?.items.filter(i => i.assetId === assetId) ?? [] }
+
+  function instances(assetId: string) {
+    return board?.items.filter(i => i.assetId === assetId) ?? []
+  }
+
   function locate(itemId: string) {
     const item = board?.items.find(i => i.id === itemId)
     if (!item) return
     w.patchPane(pane, { view: 'canvas', selected: [item.id], camera: { x: 80 - item.x * 0.8, y: 100 - item.y * 0.8, zoom: 0.8 } })
   }
+
   function activate(event: MouseEvent, id: string, corner = false) {
     if (event.detail > 1) return
     const range = event.shiftKey && preferences.shiftClick
@@ -55,24 +150,124 @@ export function AssetView({ pane }: { pane: PaneId }) {
     }
     w.preview(pane, id)
   }
+
   function drag(event: DragEvent, id: string) {
     setAssetDragSourcePane(pane)
     event.dataTransfer.setData(ASSET_DRAG, JSON.stringify(c.selected.includes(id) ? c.selected : [id]))
     event.dataTransfer.effectAllowed = 'copy'
   }
+
   function dragEnd() {
     setAssetDragSourcePane(null)
   }
-  function selection(asset: DemoAsset) {
-    return <Button variant="ghost" className="asset-action tile-check" aria-label={`选择 ${asset.name}`} aria-pressed={c.selected.includes(asset.id)} title={preferences.shiftClick ? '选择图片 · Shift 连选' : '选择图片'} onClick={event => activate(event, asset.id, true)}><span aria-hidden="true"><Check size={12} /></span></Button>
+
+  function selection(asset: DemoAsset, inList = false) {
+    const isSelected = c.selected.includes(asset.id)
+    return (
+      <Button
+        variant="ghost"
+        size="xs"
+        shape="square"
+        className={cn(
+          'tile-check size-7 p-0 transition-opacity',
+          !inList && 'absolute left-2 top-2 z-10',
+          isSelected
+            ? 'opacity-100'
+            : inList
+              ? 'opacity-70 hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 [@media(hover:none)]:opacity-100'
+              : 'opacity-0 group-hover/tile:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 [@media(hover:none)]:opacity-100',
+        )}
+        aria-label={`选择 ${asset.name}`}
+        aria-pressed={isSelected}
+        title={preferences.shiftClick ? '选择图片 · Shift 连选' : '选择图片'}
+        onClick={event => activate(event, asset.id, true)}
+      >
+        <span
+          aria-hidden="true"
+          className={cn(
+            'grid size-5 place-items-center rounded border shadow-xs transition-colors',
+            isSelected
+              ? 'border-kumo-brand bg-kumo-brand text-kumo-inverse'
+              : 'border-kumo-line bg-kumo-base/95 text-transparent hover:border-kumo-subtle',
+          )}
+        >
+          <Check size={12} strokeWidth={2.5} />
+        </span>
+      </Button>
+    )
   }
-  function details(asset: DemoAsset) {
+
+  function details(asset: DemoAsset, inList = false) {
     const active = w.inspector && w.workspace.activePane === pane && w.inspected[pane] === asset.id
-    return <Button variant="ghost" className="asset-action tile-details" aria-label={`查看 ${asset.name} 的详情`} aria-pressed={active} aria-controls="workbench-inspector" title="查看详情" onClick={() => w.inspect(pane, asset.id)}><span aria-hidden="true"><Info size={16} /></span></Button>
+    return (
+      <Button
+        variant="ghost"
+        size="xs"
+        shape="square"
+        className={cn(
+          'tile-details size-7 p-0 transition-opacity',
+          !inList && 'absolute right-2 top-2 z-10',
+          active
+            ? 'opacity-100'
+            : inList
+              ? 'opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 [@media(hover:none)]:opacity-100'
+              : 'opacity-0 group-hover/tile:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 [@media(hover:none)]:opacity-100',
+        )}
+        aria-label={`查看 ${asset.name} 的详情`}
+        aria-pressed={active}
+        aria-controls="workbench-inspector"
+        title="查看详情"
+        onClick={() => w.inspect(pane, asset.id)}
+      >
+        <span
+          aria-hidden="true"
+          className={cn(
+            'grid size-6 place-items-center rounded-md border shadow-xs',
+            active
+              ? 'border-kumo-brand bg-kumo-info-tint text-kumo-brand'
+              : 'border-kumo-line bg-kumo-base/95 text-kumo-default',
+          )}
+        >
+          <Info size={14} />
+        </span>
+      </Button>
+    )
   }
+
   function image(asset: DemoAsset) {
-    return <Button variant="ghost" className={c.view === 'list' ? 'list-asset' : 'asset-image'} aria-label={`${selecting ? '切换选择' : '预览'} ${asset.name}`} title={selecting ? '点击加减选择 · 双击放大' : '点击放大'} onClick={event => activate(event, asset.id)} onDoubleClick={event => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey) w.preview(pane, asset.id) }} draggable onDragStart={event => drag(event, asset.id)} onDragEnd={dragEnd}><img src={asset.thumbnail} alt="" loading="lazy" decoding="async" />{c.view === 'list' && <span>{asset.name}</span>}</Button>
+    const isList = c.view === 'list'
+    return (
+      <button
+        type="button"
+        className={cn(
+          isList
+            ? 'flex w-full items-center gap-3 rounded-md p-1 text-left text-xs text-kumo-default hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus'
+            : 'asset-image block h-[168px] w-full overflow-hidden rounded-lg border border-kumo-hairline bg-kumo-recessed focus-visible:outline-2 focus-visible:outline-kumo-focus',
+        )}
+        aria-label={`${selecting ? '切换选择' : '预览'} ${asset.name}`}
+        title={selecting ? '点击加减选择 · 双击放大' : '点击放大'}
+        onClick={event => activate(event, asset.id)}
+        onDoubleClick={event => {
+          if (!event.metaKey && !event.ctrlKey && !event.shiftKey) w.preview(pane, asset.id)
+        }}
+        draggable
+        onDragStart={event => drag(event, asset.id)}
+        onDragEnd={dragEnd}
+      >
+        <img
+          src={asset.thumbnail}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          className={cn(
+            isList ? 'size-10 shrink-0 rounded object-cover' : 'size-full object-cover transition-transform duration-150 group-hover/tile:scale-[1.02]',
+          )}
+        />
+        {isList && <span className="min-w-0 flex-1 truncate font-medium text-kumo-strong">{asset.name}</span>}
+      </button>
+    )
   }
+
   const hasFilter = Boolean(c.query || c.purpose !== 'all')
   const emptyTitle = hasFilter
     ? '没有匹配的素材'
@@ -86,7 +281,15 @@ export function AssetView({ pane }: { pane: PaneId }) {
     : c.module === 'trash'
       ? undefined
       : w.persistentLibrary && c.module !== 'workbench'
-        ? <Button size="sm" onClick={() => void w.importAssets({ folderId: c.module === 'library' ? c.resourceId : null, inbox: true })}><ImagePlus size={14} />导入图片</Button>
+        ? (
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => void w.importAssets({ folderId: c.module === 'library' ? c.resourceId : null, inbox: true })}
+          >
+            <ImagePlus size={14} className="mr-1.5" />导入图片
+          </Button>
+        )
         : <Button variant="outline" size="sm" onClick={() => w.navigatePane(pane, 'library', null)}>去素材库看看</Button>
   const emptyBody = hasFilter
     ? '试试其他关键词，或清除当前筛选。'
@@ -99,33 +302,142 @@ export function AssetView({ pane }: { pane: PaneId }) {
           : w.persistentLibrary
             ? '从本机导入图片，原件会安全复制到托管目录，原路径文件不会被移动或替换。'
             : '当前集合还没有素材。'
-  return <><div ref={scroller} className={`asset-scroll ${c.view === 'list' ? 'list-scroll' : ''} ${c.selected.length ? 'has-selection' : ''} ${dropOver || transferHover ? 'is-drop-over' : ''}`} data-asset-drop-key={dropTargetKey} data-asset-drop-pane={pane} data-asset-drop-label={dropTargetKey ? dropTargetLabel : undefined} data-asset-drop-context={acceptsDrop ? JSON.stringify(c) : undefined} onScroll={saveScroll} onDragOver={acceptsDrop ? event => {
-    if (!event.dataTransfer.types.includes(ASSET_DRAG) || getAssetDragSourcePane() === pane) return
-    event.preventDefault()
-    event.dataTransfer.dropEffect = 'copy'
-    setDropOver(true)
-  } : undefined} onDragLeave={acceptsDrop ? event => {
-    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropOver(false)
-  } : undefined} onDrop={acceptsDrop ? event => {
-    if (!event.dataTransfer.types.includes(ASSET_DRAG) || getAssetDragSourcePane() === pane) return
-    event.preventDefault()
-    setDropOver(false)
-    const ids = parseAssetDrag(event)
-    if (ids) w.dropAssetsToContext(ids, c, { pane })
-  } : undefined} onClick={event => {
-    if (preferences.clearOnBlank && c.selected.length && !(event.target as HTMLElement).closest('[data-asset-item],button,input,[role="menu"]')) w.patchPane(pane, { selected: [] })
-  }}>
-    {!assets.length ? <EmptyState icon={hasFilter ? Search : c.module === 'trash' ? Trash2 : Image} title={emptyTitle} action={emptyAction}>{emptyBody}</EmptyState> : c.view === 'list' ? <table className="asset-table">
-      <thead><tr>{preferences.showSelectionCorner && <th aria-label="选择" />}<th>名称</th><th>用途</th><th className="asset-dimensions">尺寸</th><th>状态</th><th aria-label="详情" /></tr></thead>
-      <tbody>{assets.map(asset => <tr key={asset.id} data-asset-item data-selected={c.selected.includes(asset.id)}>
-        {preferences.showSelectionCorner && <td className="asset-select-cell">{selection(asset)}</td>}<td>{image(asset)}</td>
-        <td>{asset.purposes.length ? asset.purposes.map(p => p === 'reference' ? '参考' : '可用').join('、') : '未分类'}</td>
-        <td className="asset-dimensions">{asset.width} × {asset.height}</td><td>{c.module === 'workbench' ? `${instances(asset.id).length} 个实例` : asset.inbox ? '待整理' : '已整理'}</td><td className="asset-detail-cell">{details(asset)}</td>
-      </tr>)}</tbody>
-    </table> : <div className="asset-grid">{assets.map(asset => <div className={`asset-tile ${c.selected.includes(asset.id) ? 'is-selected' : ''}`} key={asset.id} data-asset-item>
-      <div className="asset-media">{image(asset)}{preferences.showSelectionCorner && selection(asset)}{details(asset)}</div>
-      <div className="asset-caption"><span>{asset.name}</span>{asset.inbox && <span className="inbox-dot" title="待整理" />}</div>
-      <div className="asset-tags">{asset.tags.join(' · ')}{board && <DropdownMenu><DropdownMenuTrigger render={<Button size="xs" variant="ghost" className="instance-count">{instances(asset.id).length} 个实例<Scan size={11} /></Button>} /><DropdownMenuContent><DropdownMenuLabel>定位具体实例</DropdownMenuLabel>{instances(asset.id).map((item, index) => <DropdownMenuItem key={item.id} onClick={() => locate(item.id)}>实例 {index + 1} · {Math.round(item.x)}, {Math.round(item.y)}</DropdownMenuItem>)}</DropdownMenuContent></DropdownMenu>}</div>
-    </div>)}</div>}
-  </div>{c.selected.length > 0 && <AssetBatchBar pane={pane} />}</>
+
+  return (
+    <>
+      <div
+        ref={scroller}
+        className={cn(
+          'flex-1 overflow-y-auto px-4 py-5 @[480px]:px-6',
+          c.selected.length > 0 && 'pb-20',
+          (dropOver || transferHover) && 'ring-2 ring-inset ring-kumo-brand bg-kumo-info-tint/30',
+        )}
+        data-asset-drop-key={dropTargetKey}
+        data-asset-drop-pane={pane}
+        data-asset-drop-label={dropTargetKey ? dropTargetLabel : undefined}
+        data-asset-drop-context={acceptsDrop ? JSON.stringify(c) : undefined}
+        onScroll={saveScroll}
+        onDragOver={acceptsDrop ? event => {
+          if (!event.dataTransfer.types.includes(ASSET_DRAG) || getAssetDragSourcePane() === pane) return
+          event.preventDefault()
+          event.dataTransfer.dropEffect = 'copy'
+          setDropOver(true)
+        } : undefined}
+        onDragLeave={acceptsDrop ? event => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropOver(false)
+        } : undefined}
+        onDrop={acceptsDrop ? event => {
+          if (!event.dataTransfer.types.includes(ASSET_DRAG) || getAssetDragSourcePane() === pane) return
+          event.preventDefault()
+          setDropOver(false)
+          const ids = parseAssetDrag(event)
+          if (ids) w.dropAssetsToContext(ids, c, { pane })
+        } : undefined}
+        onClick={event => {
+          if (preferences.clearOnBlank && c.selected.length && !(event.target as HTMLElement).closest('[data-asset-item],button,input,[role="menu"]')) {
+            w.patchPane(pane, { selected: [] })
+          }
+        }}
+      >
+        {!assets.length ? (
+          <EmptyState icon={hasFilter ? Search : c.module === 'trash' ? Trash2 : Image} title={emptyTitle} action={emptyAction}>
+            {emptyBody}
+          </EmptyState>
+        ) : c.view === 'list' ? (
+          <table className="w-full border-collapse text-left text-xs">
+            <thead>
+              <tr className="h-8 border-b border-kumo-line text-kumo-subtle">
+                {preferences.showSelectionCorner && <th className="w-9 font-medium" aria-label="选择" />}
+                <th className="font-medium">名称</th>
+                <th className="font-medium">用途</th>
+                <th className="hidden font-medium @[480px]:table-cell">尺寸</th>
+                <th className="font-medium">状态</th>
+                <th className="w-9 font-medium" aria-label="详情" />
+              </tr>
+            </thead>
+            <tbody>
+              {assets.map(asset => {
+                const isSelected = c.selected.includes(asset.id)
+                return (
+                  <tr
+                    key={asset.id}
+                    data-asset-item
+                    data-selected={isSelected}
+                    className={cn(
+                      'group/row h-14 border-b border-kumo-hairline text-kumo-subtle transition-colors hover:bg-kumo-tint/50',
+                      isSelected && 'bg-kumo-info-tint/60',
+                    )}
+                  >
+                    {preferences.showSelectionCorner && <td className="pr-2">{selection(asset, true)}</td>}
+                    <td className="pr-3">{image(asset)}</td>
+                    <td className="whitespace-nowrap pr-3">
+                      {asset.purposes.length ? asset.purposes.map(p => p === 'reference' ? '参考' : '可用').join('、') : '未分类'}
+                    </td>
+                    <td className="hidden whitespace-nowrap pr-3 tabular-nums @[480px]:table-cell">
+                      {asset.width} × {asset.height}
+                    </td>
+                    <td className="whitespace-nowrap pr-3">
+                      {c.module === 'workbench' ? `${instances(asset.id).length} 个实例` : asset.inbox ? '待整理' : '已整理'}
+                    </td>
+                    <td>{details(asset, true)}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        ) : (
+          <div className="grid grid-cols-2 gap-x-4 gap-y-5 @[540px]:grid-cols-3 @[800px]:grid-cols-4 @[1100px]:grid-cols-5">
+            {assets.map(asset => {
+              const isSelected = c.selected.includes(asset.id)
+              return (
+                <div
+                  key={asset.id}
+                  data-asset-item
+                  className={cn(
+                    'asset-tile group/tile flex flex-col gap-1.5 rounded-lg p-1 transition-colors',
+                    isSelected && 'is-selected bg-kumo-info-tint/60 ring-1 ring-kumo-brand',
+                  )}
+                >
+                  <div className="relative">
+                    {image(asset)}
+                    {preferences.showSelectionCorner && selection(asset)}
+                    {details(asset)}
+                  </div>
+                  <div className="flex items-center gap-1.5 px-0.5 text-xs font-medium text-kumo-default">
+                    <span className="min-w-0 flex-1 truncate">{asset.name}</span>
+                    {asset.inbox && <span className="size-1.5 shrink-0 rounded-full bg-kumo-brand" title="待整理" />}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1 px-0.5 text-[11px] text-kumo-subtle">
+                    <span className="min-w-0 flex-1 truncate">{asset.tags.join(' · ')}</span>
+                    {board && (
+                      <DropdownMenu>
+                        <DropdownMenu.Trigger
+                          render={
+                            <Button size="xs" variant="ghost" className="h-5 gap-1 px-1.5 text-[10px]">
+                              {instances(asset.id).length} 个实例<Scan size={11} />
+                            </Button>
+                          }
+                        />
+                        <DropdownMenu.Content>
+                          <DropdownMenu.Group>
+                            <DropdownMenu.Label>定位具体实例</DropdownMenu.Label>
+                            {instances(asset.id).map((item, index) => (
+                              <DropdownMenu.Item key={item.id} onClick={() => locate(item.id)}>
+                                实例 {index + 1} · {Math.round(item.x)}, {Math.round(item.y)}
+                              </DropdownMenu.Item>
+                            ))}
+                          </DropdownMenu.Group>
+                        </DropdownMenu.Content>
+                      </DropdownMenu>
+                    )}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
+      {c.selected.length > 0 && <AssetBatchBar pane={pane} />}
+    </>
+  )
 }

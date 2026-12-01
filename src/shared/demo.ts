@@ -4,13 +4,43 @@
  * [POS]: 渲染层内存演示数据与通用素材过滤函数；桌面持久化素材复用同一可见性查询。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
-import type { LibraryAsset, LibraryFolder, Purpose } from './contracts'
+import type { BoardSceneElement, LibraryAsset, LibraryBoard, LibraryFolder, Purpose } from './contracts'
 
 export type { Purpose }
 export type DemoAsset = LibraryAsset
 export type BoardItem = { id: string; type: 'image' | 'note' | 'text'; assetId?: string; text?: string; x: number; y: number; width: number; height: number }
-export type DemoBoard = { id: string; name: string; description: string; items: BoardItem[] }
+export type DemoBoard = { id: string; name: string; description: string; items: BoardItem[]; elements?: BoardSceneElement[] }
 export type DemoContent = { assets: LibraryAsset[]; folders: LibraryFolder[]; boards: DemoBoard[] }
+
+export function projectBoardItems(elements: BoardSceneElement[]): BoardItem[] {
+  const projected: BoardItem[] = []
+  for (const el of elements) {
+    if (el.isDeleted === true) continue
+    const id = typeof el.id === 'string' ? el.id : ''
+    const x = typeof el.x === 'number' ? el.x : 0
+    const y = typeof el.y === 'number' ? el.y : 0
+    const width = typeof el.width === 'number' ? el.width : 160
+    const height = typeof el.height === 'number' ? el.height : 120
+    if (el.type === 'image') {
+      const custom = typeof el.customData === 'object' && el.customData !== null ? (el.customData as Record<string, unknown>) : null
+      const assetId = typeof custom?.assetId === 'string' ? custom.assetId : typeof el.fileId === 'string' ? el.fileId : undefined
+      if (id && assetId) projected.push({ id, type: 'image', assetId, x, y, width, height })
+    } else if (el.type === 'text' && typeof el.text === 'string' && el.text.trim()) {
+      projected.push({ id, type: 'note', text: el.text, x, y, width, height })
+    }
+  }
+  return projected
+}
+
+export function fromLibraryBoards(boards: LibraryBoard[]): DemoBoard[] {
+  return boards.map(board => ({
+    id: board.id,
+    name: board.name,
+    description: board.description,
+    elements: board.elements,
+    items: projectBoardItems(board.elements),
+  }))
+}
 const SEED_TIME = '2026-11-18T00:00:00.000Z'
 export const folders: LibraryFolder[] = [
   { id: 'demo-folder-web', name: '个人网站', createdAt: SEED_TIME, updatedAt: SEED_TIME },

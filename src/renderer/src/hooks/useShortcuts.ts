@@ -18,17 +18,18 @@ export function useShortcuts(workbench: Workbench): void {
       const pane = w.workspace.activePane, c = w.workspace.panes[pane].current
       const meta = event.metaKey || event.ctrlKey
       if (meta && event.key.toLowerCase() === 'k') { event.preventDefault(); w.openOverlay({ kind: 'search', pane }); return }
+      if (c.module === 'workbench' && c.view === 'canvas') {
+        if (event.key === 'Escape' && w.inspector) w.setInspector(false)
+        return
+      }
       if (meta && event.key.toLowerCase() === 'z') { event.preventDefault(); w.history(event.shiftKey ? 'redo' : 'undo', target instanceof HTMLElement && target.closest('[data-history-domain=library]') ? 'library' : undefined); return }
       if (event.key === 'Escape') {
         if (w.editor) w.finishEditor(true)
         else if (w.inspector) w.setInspector(false)
-        else if (c.view !== 'canvas' && c.selected.length) { event.preventDefault(); w.patchPane(pane, { selected: [] }) }
+        else if (c.selected.length) { event.preventDefault(); w.patchPane(pane, { selected: [] }) }
         return
       }
-      if (event.key === ' ' && c.view !== 'canvas' && c.selected[0] && !(target instanceof HTMLElement && target.closest('button,[role="button"]'))) { event.preventDefault(); w.preview(pane, c.selected[0]); return }
-      if (c.module !== 'workbench' || c.view !== 'canvas') return
-      if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); w.removeSelected(pane) }
-      if (!meta && ['n', 't'].includes(event.key.toLowerCase())) { event.preventDefault(); w.createNote(pane, event.key.toLowerCase() === 'n' ? 'note' : 'text') }
+      if (event.key === ' ' && c.selected[0] && !(target instanceof HTMLElement && target.closest('button,[role="button"]'))) { event.preventDefault(); w.preview(pane, c.selected[0]); return }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

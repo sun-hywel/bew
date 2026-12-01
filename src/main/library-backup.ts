@@ -16,18 +16,19 @@ import { readRegularFileNoFollow, sha256Hex, writeFileAtomic } from './fs-safe'
  *  备份清单契约与常量
  * ========================================================================== */
 
-export const LIBRARY_SCHEMA_VERSION = 1
+export const LIBRARY_SCHEMA_VERSION = 2
 export const MAX_IMPORT_BYTES = 100 * 1024 * 1024
 const MAX_MANIFEST_BYTES = 16 * 1024 * 1024
 const MAX_BACKUP_DB_BYTES = 512 * 1024 * 1024
 
 const backupManifestSchema = z.object({
   formatVersion: z.literal(1),
-  schemaVersion: z.literal(LIBRARY_SCHEMA_VERSION),
+  schemaVersion: z.union([z.literal(1), z.literal(LIBRARY_SCHEMA_VERSION)]),
   createdAt: z.string(),
   dbSha256: z.string().regex(/^[0-9a-f]{64}$/),
   assetCount: z.number().int().min(0),
   folderCount: z.number().int().min(0),
+  boardCount: z.number().int().min(0).optional(),
   files: z.array(z.object({
     relPath: z.string().regex(/^objects\/[0-9a-f]{2}\/[0-9a-f]{64}\.[a-z0-9]+$/),
     sha256: z.string().regex(/^[0-9a-f]{64}$/),
@@ -63,12 +64,14 @@ export async function createLibraryBackup(
     let rows: Array<{ storage_rel_path: string; sha256: string; byte_size: number }>
     let assetCount: number
     let folderCount: number
+    let boardCount: number
     try {
       rows = snapshotDb.prepare('SELECT DISTINCT storage_rel_path, sha256, byte_size FROM assets').all() as Array<{
         storage_rel_path: string; sha256: string; byte_size: number
       }>
       assetCount = (snapshotDb.prepare('SELECT COUNT(*) AS count FROM assets').get() as { count: number }).count
       folderCount = (snapshotDb.prepare('SELECT COUNT(*) AS count FROM folders').get() as { count: number }).count
+      boardCount = (snapshotDb.prepare('SELECT COUNT(*) AS count FROM boards').get() as { count: number }).count
     } finally {
       snapshotDb.close()
     }
@@ -92,6 +95,7 @@ export async function createLibraryBackup(
       dbSha256: sha256Hex(dbBytes),
       assetCount,
       folderCount,
+      boardCount,
       files,
     }
     await writeFileAtomic(join(stagingDir, 'manifest.json'), JSON.stringify(manifest, null, 2))

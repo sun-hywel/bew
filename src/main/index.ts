@@ -13,11 +13,15 @@ import type { ZodType } from 'zod'
 import {
   batchAssetsSchema,
   channels,
+  createBoardSchema,
   failure,
   folderNameSchema,
+  importImageDataSchema,
   importOptionsSchema,
+  renameBoardSchema,
   renameFolderSchema,
   safeIdSchema,
+  saveBoardSceneSchema,
   updateAssetSchema,
   workspaceSchema,
   type Result,
@@ -176,11 +180,22 @@ function registerIPC(): void {
       if (picked.canceled || !picked.filePaths.length) return { ok: true, value: null }
       return assetStore.importFiles(picked.filePaths, parsed.data)
     }],
+    [channels.importImageData, withLibraryInput(importImageDataSchema, '粘贴图片数据无效。', data => assetStore.importImageData(data))],
     [channels.updateAsset, withLibraryInput(updateAssetSchema, '素材更新参数无效。', data => assetStore.updateAsset(data))],
     [channels.batchAssets, withLibraryInput(batchAssetsSchema, '批量整理参数无效。', data => assetStore.batchAssets(data))],
     [channels.createFolder, withLibraryInput(folderNameSchema, '文件夹名称无效。', name => assetStore.createFolder(name))],
     [channels.renameFolder, withLibraryInput(renameFolderSchema, '重命名参数无效。', data => assetStore.renameFolder(data.id, data.name))],
     [channels.deleteFolder, withLibraryInput(safeIdSchema, '文件夹标识无效。', id => assetStore.deleteFolder(id))],
+    [channels.createBoard, async args => {
+      if (args.length > 1) return failure('INVALID_ARGUMENT', '新建画板参数无效。')
+      const parsed = createBoardSchema.safeParse(args[0] ?? {})
+      if (!parsed.success) return failure('INVALID_ARGUMENT', '新建画板参数无效。')
+      const init = await ensureLibrary()
+      return init.ok ? assetStore.createBoard(parsed.data) : init
+    }],
+    [channels.renameBoard, withLibraryInput(renameBoardSchema, '画板重命名参数无效。', data => assetStore.renameBoard(data))],
+    [channels.deleteBoard, withLibraryInput(safeIdSchema, '画板标识无效。', id => assetStore.deleteBoard(id))],
+    [channels.saveBoardScene, withLibraryInput(saveBoardSceneSchema, '画板场景参数无效。', data => assetStore.saveBoardScene(data))],
     [channels.backupLibrary, async args => {
       if (args.length) return failure('INVALID_ARGUMENT', '备份不接受参数。')
       const init = await ensureLibrary()

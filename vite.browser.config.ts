@@ -13,6 +13,6 @@ export default defineConfig({
   root: fileURLToPath(new URL('./src/renderer', import.meta.url)),
   resolve: { alias: { '@': fileURLToPath(new URL('./src/renderer/src', import.meta.url)) } },
   plugins: [react(), tailwindcss()],
-  define: { 'import.meta.env.VITE_BROWSER_PREVIEW': JSON.stringify('true') },
+  define: { 'import.meta.env.VITE_BROWSER_PREVIEW': JSON.stringify('true'), 'process.env.IS_PREACT': JSON.stringify('false') },
   server: { host: '127.0.0.1', port: 5174, strictPort: true },
 })

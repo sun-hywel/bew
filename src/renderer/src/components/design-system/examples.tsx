@@ -1,87 +1,209 @@
 /**
- * [INPUT]: ui/ 基础组件、controls/navigation/PaneToolbarFrame/SplitDropPreview 组合与 Lucide 图标。
- * [OUTPUT]: ComponentExample / PatternExample 的真实交互样例。
- * [POS]: 设计系统示例沙盒；只维护本地演示状态，不写素材或板。
+ * [INPUT]: @cloudflare/kumo 基础组件、controls 与 navigation。
+ * [OUTPUT]: ComponentExample 与 PatternExample，在总览卡片与文档页中渲染可操作的 Kumo 示例。
+ * [POS]: 设计系统示例画廊；所有示例复用与主工作区相同的 Kumo 组件。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { useState } from 'react'
-import { Check, CheckCheck, ChevronDown, Folder, Grid2X2, Inbox, Hand, List, LoaderCircle, Minus, MousePointer2, Plus, Search, X } from 'lucide-react'
-import { Button } from '../ui/button'
-import { Input } from '../ui/input'
-import { Textarea } from '../ui/textarea'
-import { Badge } from '../ui/badge'
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '../ui/tabs'
-import { Dialog, DialogTrigger, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogClose } from '../ui/dialog'
-import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuLabel, DropdownMenuItem, DropdownMenuSeparator } from '../ui/dropdown-menu'
+import { Archive, Columns2, Grid2X2, Inbox, Layers2, List, Minus, MousePointer2, Plus, Search, StickyNote, Trash2, X } from 'lucide-react'
+import { Badge, Button, Dialog, DropdownMenu, Input, InputArea, Tabs } from '@cloudflare/kumo'
 import { EmptyState, IconButton } from '../controls'
-import { PaneToolbarFrame } from '../PaneToolbar'
-import { SplitDropPreview } from '../SplitDropPreview'
 import { NavSection, NavigationItem } from '../navigation'
-import type { ComponentId } from './catalog'
+import type { ComponentId, patternDocs } from './catalog'
 
-export function ButtonExample({ detail = false }: { detail?: boolean }) {
-  const [count, setCount] = useState(0)
-  return <div className="ds-example-stack"><div className="ds-example-row"><Button onClick={() => setCount(n => n + 1)}><Plus size={14} />加入画板</Button><Button variant="outline" onClick={() => setCount(0)}>重置</Button>{detail && <Button variant="secondary">辅助行动</Button>}</div><div className="ds-example-row"><Button variant="ghost">轻操作</Button><Button disabled aria-busy="true"><LoaderCircle size={14} className="spin" />加载中</Button>{detail && <Button variant="destructive">危险操作</Button>}</div><span className="ds-example-status" role="status">{count ? `演示操作已执行 ${count} 次` : '可点击体验，示例不修改素材'}</span></div>
-}
-export function InputExample({ detail = false }: { detail?: boolean }) {
-  return <div className="ds-example-fields"><label>素材名称<Input placeholder="例如：林间的路" /></label>{detail && <label>只读<Input value="折叠的立面.jpg" readOnly /></label>}<label>错误状态<Input aria-invalid="true" aria-describedby={detail ? 'ds-error-detail' : 'ds-error-gallery'} placeholder="名称不能为空" /><small id={detail ? 'ds-error-detail' : 'ds-error-gallery'} className="field-error">请填写素材名称</small></label>{detail && <label>禁用状态<Input value="当前不可编辑" disabled readOnly /></label>}</div>
-}
-export function TextareaExample() {
-  const [text, setText] = useState('让内容先说话。\n留白、光线，以及一点恰好的秩序。')
-  return <div className="ds-example-fields"><label>便签内容<Textarea rows={3} value={text} onChange={event => setText(event.target.value)} /></label><span className="ds-example-status">{text.length} 字 · 仅此示例</span></div>
-}
-export function BadgeExample() {
-  return <div className="ds-example-stack"><div className="ds-example-row"><Badge>已选中</Badge><Badge variant="secondary">参考</Badge><Badge variant="outline">可用</Badge></div><div className="ds-example-row"><Badge variant="outline">未知权利</Badge><Badge variant="destructive">资源缺失</Badge></div></div>
-}
-export function TabsExample({ line = false }: { line?: boolean }) {
-  return <Tabs defaultValue="grid" className="ds-tab-example"><TabsList variant={line ? 'line' : 'default'}><TabsTrigger value="grid"><Grid2X2 size={14} />网格</TabsTrigger><TabsTrigger value="list"><List size={14} />列表</TabsTrigger></TabsList><TabsContent value="grid"><div className="ds-mini-grid" aria-label="网格示例">{[1, 2, 3].map(n => <span key={n}>{String(n).padStart(2, '0')}</span>)}</div></TabsContent><TabsContent value="list"><div className="ds-mini-list">{['折叠的立面', '林间的路', '纸上空间'].map((name, index) => <span key={name}><span>{name}</span><small>0{index + 1}</small></span>)}</div></TabsContent></Tabs>
-}
-export function MenuExample() {
-  const [result, setResult] = useState('菜单支持方向键与 Escape')
-  return <div className="ds-example-stack"><DropdownMenu><DropdownMenuTrigger render={<Button variant="outline">菜单示例<ChevronDown size={14} /></Button>} /><DropdownMenuContent><DropdownMenuLabel>示例操作</DropdownMenuLabel><DropdownMenuItem onClick={() => setResult('已选择：可用操作')}>可用操作<Check size={14} /></DropdownMenuItem><DropdownMenuItem disabled>未接入操作</DropdownMenuItem><DropdownMenuSeparator /><DropdownMenuItem onClick={() => setResult('已选择：查看属性')}>查看属性</DropdownMenuItem></DropdownMenuContent></DropdownMenu><span className="ds-example-status" role="status">{result}</span></div>
-}
-export function DialogExample() {
-  return <Dialog><DialogTrigger render={<Button variant="outline">打开对话框</Button>} /><DialogContent className="ds-demo-dialog" overlayClassName="ds-demo-backdrop"><DialogHeader><DialogTitle>演示对话框</DialogTitle><DialogDescription>焦点保持在当前对话框内，关闭后回到发起按钮。</DialogDescription></DialogHeader><label className="ds-example-label">画板名称<Input placeholder="给这个想法起个名字" /></label><DialogFooter><DialogClose render={<Button variant="outline" />}>取消</DialogClose><DialogClose render={<Button />}>完成演示</DialogClose></DialogFooter></DialogContent></Dialog>
-}
-export function TooltipExample() {
-  return <div className="ds-example-stack"><div className="ds-example-row"><IconButton label="搜索素材示例" icon={Search} /><IconButton label="加入画板示例" icon={Plus} /><IconButton label="完成整理示例" icon={CheckCheck} /></div><span className="ds-example-status">悬停或使用 Tab 聚焦图标</span></div>
-}
-export function ComponentExample({ id, detail = false }: { id: ComponentId; detail?: boolean }) {
+export type PatternId = typeof patternDocs[number]['id']
+
+export function ComponentExample({ id, interactive = false }: { id: ComponentId; interactive?: boolean }) {
+  const [tab, setTab] = useState('grid')
+  const [text, setText] = useState('')
+  const [note, setNote] = useState('把参考放在一起，让想法慢慢成形。')
+  const [menuStatus, setMenuStatus] = useState('未选择')
+  const [dialogOpen, setDialogOpen] = useState(false)
+
   switch (id) {
-    case 'button': return <ButtonExample detail={detail} />
-    case 'input': return <InputExample detail={detail} />
-    case 'textarea': return <TextareaExample />
-    case 'badge': return <BadgeExample />
-    case 'tabs': return <TabsExample />
-    case 'dropdown-menu': return <MenuExample />
-    case 'dialog': return <DialogExample />
-    case 'tooltip': return <TooltipExample />
+    case 'button':
+      return (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="primary" size="sm">主要行动</Button>
+          <Button variant="outline" size="sm">次级行动</Button>
+          <Button variant="ghost" size="sm">轻量</Button>
+          {interactive && <Button variant="destructive" size="sm">删除</Button>}
+        </div>
+      )
+    case 'input':
+      return (
+        <div className="w-full max-w-xs space-y-1.5">
+          <label htmlFor={`ds-input-${interactive}`} className="text-xs font-medium text-kumo-subtle">素材名称</label>
+          <Input
+            id={`ds-input-${interactive}`}
+            size="sm"
+            placeholder="例如：林间的路"
+            value={text}
+            onChange={event => setText(event.target.value)}
+          />
+        </div>
+      )
+    case 'textarea':
+      return (
+        <div className="w-full max-w-xs space-y-1.5">
+          <label htmlFor={`ds-area-${interactive}`} className="text-xs font-medium text-kumo-subtle">便签草稿</label>
+          <InputArea
+            id={`ds-area-${interactive}`}
+            rows={2}
+            value={note}
+            onChange={event => setNote(event.target.value)}
+          />
+        </div>
+      )
+    case 'badge':
+      return (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge variant="primary">主要</Badge>
+          <Badge variant="secondary">参考</Badge>
+          <Badge variant="outline">未知权利</Badge>
+          <Badge variant="success">已保存</Badge>
+        </div>
+      )
+    case 'tabs':
+      return (
+        <div className="flex flex-col items-start gap-2">
+          <Tabs
+            variant="segmented"
+            size="sm"
+            value={tab}
+            onValueChange={setTab}
+            tabs={[
+              { value: 'grid', label: <span className="inline-flex items-center gap-1"><Grid2X2 size={13} />网格</span> },
+              { value: 'list', label: <span className="inline-flex items-center gap-1"><List size={13} />列表</span> },
+            ]}
+          />
+          {interactive && (
+            <div className="text-xs text-kumo-subtle">当前视图：{tab === 'grid' ? '网格视图' : '列表视图'}</div>
+          )}
+        </div>
+      )
+    case 'dropdown-menu':
+      return (
+        <div className="flex items-center gap-2">
+          <DropdownMenu>
+            <DropdownMenu.Trigger render={<Button variant="outline" size="sm">菜单示例</Button>} />
+            <DropdownMenu.Content>
+              <DropdownMenu.Group>
+                <DropdownMenu.Label>操作</DropdownMenu.Label>
+                <DropdownMenu.Item onClick={() => setMenuStatus('参考')}>标记为参考</DropdownMenu.Item>
+                <DropdownMenu.Item onClick={() => setMenuStatus('可用')}>标记为可用</DropdownMenu.Item>
+                <DropdownMenu.Separator />
+                <DropdownMenu.Item disabled>未接入操作</DropdownMenu.Item>
+              </DropdownMenu.Group>
+            </DropdownMenu.Content>
+          </DropdownMenu>
+          {interactive && <span className="text-xs text-kumo-subtle">结果：{menuStatus}</span>}
+        </div>
+      )
+    case 'dialog':
+      return (
+        <Dialog.Root open={dialogOpen} onOpenChange={setDialogOpen}>
+          <Dialog.Trigger render={<Button variant="outline" size="sm">打开对话框</Button>} />
+          <Dialog className="p-6" size="sm">
+            <div className="flex flex-col gap-4">
+              <div className="flex flex-col gap-1">
+                <Dialog.Title className="text-base font-semibold text-kumo-strong">演示对话框</Dialog.Title>
+                <Dialog.Description className="text-xs text-kumo-subtle">
+                  关闭后焦点自动返回到发起按钮。
+                </Dialog.Description>
+              </div>
+              <Input autoFocus size="sm" aria-label="演示输入" placeholder="输入测试内容…" />
+              <div className="flex justify-end gap-2">
+                <Dialog.Close render={<Button variant="ghost" size="sm">关闭</Button>} />
+              </div>
+            </div>
+          </Dialog>
+        </Dialog.Root>
+      )
+    case 'tooltip':
+      return (
+        <div className="flex items-center gap-2">
+          <IconButton label="搜索素材" icon={Search} />
+          <IconButton label="打开双栏" icon={Columns2} />
+        </div>
+      )
   }
 }
-export function ToolbarExample() {
-  const [tool, setTool] = useState('select'), [zoom, setZoom] = useState(100)
-  return <div className="ds-example-stack"><div className="ds-toolbar"><IconButton label="示例选择工具" icon={MousePointer2} active={tool === 'select'} onClick={() => setTool('select')} /><IconButton label="示例手形工具" icon={Hand} active={tool === 'hand'} onClick={() => setTool('hand')} /><span className="ds-toolbar-divider" /><IconButton label="示例缩小" icon={Minus} disabled={zoom <= 25} onClick={() => setZoom(n => Math.max(25, n - 25))} /><span className="ds-zoom-readout" aria-live="polite">{zoom}%</span><IconButton label="示例放大" icon={Plus} disabled={zoom >= 200} onClick={() => setZoom(n => Math.min(200, n + 25))} /></div><span className="ds-example-status">{tool === 'select' ? '选择工具' : '手形工具'} · 操作只影响示例</span></div>
-}
-export function SearchExample() {
-  const [query, setQuery] = useState(''), [purpose, setPurpose] = useState('全部用途')
-  return <div className="ds-example-fields"><div className="ds-search-composition"><div className="search-field"><Search size={14} /><Input aria-label="示例搜索素材" placeholder="搜索素材…" value={query} onChange={event => setQuery(event.target.value)} />{query && <IconButton label="清除示例搜索" icon={X} onClick={() => setQuery('')} />}</div><DropdownMenu><DropdownMenuTrigger render={<Button variant="outline" size="sm">{purpose}<ChevronDown size={12} /></Button>} /><DropdownMenuContent>{['全部用途', '参考', '可用', '未分类'].map(item => <DropdownMenuItem key={item} onClick={() => setPurpose(item)}>{item}{purpose === item && <Check size={12} />}</DropdownMenuItem>)}</DropdownMenuContent></DropdownMenu></div><span className="ds-example-status" role="status">{query ? `查询：${query}` : '输入关键词体验查询'} · {purpose}</span></div>
-}
-export function EmptyExample() {
-  const [reset, setReset] = useState(false)
-  return <EmptyState icon={Search} title={reset ? '筛选已清除' : '没有匹配的素材'} action={<Button variant="outline" size="sm" onClick={() => setReset(v => !v)}>{reset ? '重新演示' : '清除筛选'}</Button>}>{reset ? '这里仅展示空状态，不读取真实素材。' : '试试其他关键词，或清除当前筛选。'}</EmptyState>
-}
-function NavigationExample() {
-  const [selected, setSelected] = useState('全部')
-  return <div className="ds-navigation-example"><NavigationItem label="全部" icon={Grid2X2} count={11} current={selected === '全部'} onClick={() => setSelected('全部')} /><NavigationItem label="待整理" icon={Inbox} count={4} current={selected === '待整理'} onClick={() => setSelected('待整理')} /><NavSection id="demo-folders" label="示例文件夹"><NavigationItem label="个人网站" icon={Folder} count={4} current={selected === '个人网站'} onClick={() => setSelected('个人网站')} /></NavSection></div>
-}
-function SplitViewExample() {
-  const [side, setSide] = useState<'left' | 'right' | null>('right'), [blocked, setBlocked] = useState(false)
-  return <div className="ds-example-stack"><div className="ds-example-row">{(['left', 'right'] as const).map(value => <Button key={value} size="xs" variant={side === value ? 'secondary' : 'ghost'} onClick={() => { setSide(value); setBlocked(false) }}>{value === 'left' ? '左侧落点' : '右侧落点'}</Button>)}<Button size="xs" variant="ghost" onClick={() => setBlocked(value => !value)}>空间不足</Button></div><div className="ds-split-scene"><span>当前视图</span><SplitDropPreview side={side} label="待整理" blocked={blocked} width={blocked ? 641 : 1000} split={false} ratio={.5} onDrop={event => event.preventDefault()} /></div><span className="ds-example-status">这里演示反馈状态；回到工作区拖动导航或视图页签体验。</span></div>
-}
-function CollectionToolbarExample() {
-  const [view, setView] = useState('grid'), [query, setQuery] = useState(''), [search, setSearch] = useState(false)
-  return <div className="ds-example-stack"><div className="ds-collection-toolbar"><PaneToolbarFrame title={<div className="pane-title"><Folder size={16} /><div className="pane-heading"><strong>个人网站</strong><span className="pane-subtitle">4 项素材</span></div></div>} views={<Tabs className="pane-view-tabs" value={view} onValueChange={value => setView(String(value))}><TabsList><TabsTrigger value="grid" aria-label="示例工具栏网格"><Grid2X2 size={14} /><span className="view-label">网格</span></TabsTrigger><TabsTrigger value="list" aria-label="示例工具栏列表"><List size={14} /><span className="view-label">列表</span></TabsTrigger></TabsList></Tabs>} actions={<IconButton label="示例工具栏搜索" icon={Search} active={search} onClick={() => setSearch(value => !value)} />} /></div>{search && <Input aria-label="示例工具栏查询" placeholder="搜索素材…" value={query} onChange={event => setQuery(event.target.value)} />}<span className="ds-example-status">{view === 'grid' ? '网格' : '列表'}视图{query ? ` · 查询：${query}` : ' · 常用操作保持一行'}</span></div>
-}
-export function PatternExample({ id }: { id: string }) {
-  return id === 'collection-toolbar' ? <CollectionToolbarExample /> : id === 'split-view' ? <SplitViewExample /> : id === 'sidebar-navigation' ? <NavigationExample /> : id === 'toolbar' ? <ToolbarExample /> : id === 'search-field' ? <SearchExample /> : <EmptyExample />
+
+export function PatternExample({ id }: { id: PatternId }) {
+  const [query, setQuery] = useState('')
+  const [view, setView] = useState('grid')
+  const [activeNav, setActiveNav] = useState('all')
+
+  switch (id) {
+    case 'collection-toolbar':
+      return (
+        <div className="flex w-full items-center justify-between gap-2 rounded-lg border border-kumo-line bg-kumo-base px-3 py-2">
+          <div className="flex items-center gap-2">
+            <Archive size={14} className="text-kumo-subtle" />
+            <span className="text-xs font-medium text-kumo-strong">全部素材</span>
+          </div>
+          <Tabs
+            size="sm"
+            variant="segmented"
+            value={view}
+            onValueChange={setView}
+            tabs={[
+              { value: 'grid', label: '网格' },
+              { value: 'list', label: '列表' },
+            ]}
+          />
+        </div>
+      )
+    case 'split-view':
+      return (
+        <div className="grid w-full grid-cols-2 gap-2 rounded-lg border border-kumo-line bg-kumo-recessed p-2">
+          <div className="rounded border border-kumo-line bg-kumo-base p-2 text-center text-[11px] text-kumo-default">左侧窗格</div>
+          <div className="rounded border border-dashed border-kumo-brand bg-kumo-info-tint/60 p-2 text-center text-[11px] font-medium text-kumo-brand">右侧分屏预览</div>
+        </div>
+      )
+    case 'sidebar-navigation':
+      return (
+        <div className="w-full max-w-[200px] rounded-lg border border-kumo-line bg-kumo-elevated p-2">
+          <NavSection id="ds-demo" label="演示分组">
+            <NavigationItem label="全部" icon={Archive} current={activeNav === 'all'} count={12} onClick={() => setActiveNav('all')} />
+            <NavigationItem label="待整理" icon={Inbox} current={activeNav === 'inbox'} count={3} onClick={() => setActiveNav('inbox')} />
+          </NavSection>
+        </div>
+      )
+    case 'toolbar':
+      return (
+        <div className="inline-flex items-center gap-1 rounded-lg border border-kumo-line bg-kumo-base p-1 shadow-xs">
+          <IconButton label="选择工具" icon={MousePointer2} size="xs" active />
+          <IconButton label="便签" icon={StickyNote} size="xs" />
+          <span className="mx-1 h-4 w-px bg-kumo-line" />
+          <IconButton label="缩小" icon={Minus} size="xs" />
+          <span className="px-1 text-[11px] tabular-nums text-kumo-subtle">100%</span>
+          <IconButton label="放大" icon={Plus} size="xs" />
+        </div>
+      )
+    case 'search-field':
+      return (
+        <div className="flex w-full max-w-xs items-center gap-1.5 rounded-md border border-kumo-line bg-kumo-base px-2">
+          <Search size={14} className="text-kumo-subtle" />
+          <Input
+            size="xs"
+            className="border-0 bg-transparent px-0 shadow-none ring-0"
+            aria-label="示例搜索"
+            placeholder="搜索素材…"
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+          />
+          {query && <IconButton label="清除" icon={X} size="xs" onClick={() => setQuery('')} />}
+        </div>
+      )
+    case 'empty-state':
+      return (
+        <div className="w-full rounded-lg border border-kumo-line bg-kumo-base">
+          <EmptyState icon={Layers2} title="还没有画板" action={<Button size="xs" variant="primary"><Plus size={12} className="mr-1" />新建</Button>}>
+            拖入图片参考，随时记录想法。
+          </EmptyState>
+        </div>
+      )
+  }
 }

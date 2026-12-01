@@ -38,7 +38,9 @@ export function mediaKey(raw: string): string | null {
 export function contentSecurityPolicy(developmentOrigin?: string): string {
   return [
     "default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' workbench:", "font-src 'self'", `connect-src ${developmentOrigin ? "'self'" : "'none'"}`,
+    "img-src 'self' workbench: data: blob:", "font-src 'self' data:",
+    `connect-src ${developmentOrigin ? "'self' workbench: data: blob:" : "'self' workbench: data: blob:"}`,
+    "worker-src 'self' blob:",
     "object-src 'none'", "frame-src 'none'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'",
   ].join('; ')
 }

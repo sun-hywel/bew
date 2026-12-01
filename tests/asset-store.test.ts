@@ -195,4 +195,69 @@ describe('AssetStore SQLite + 受管复制托管', () => {
     expect(regenerated).not.toBeNull()
     expect(await store.resolveMediaFile(thumbRel)).toBe(regenerated)
   })
+
+  it('阶段 3 生产画板支持 SQLite 持久化、引用计数、重命名/删除与备份恢复', async () => {
+    const pngPath = join(sourceDir, 'ref.png')
+    await writeFile(pngPath, SAMPLE_PNG)
+    const imported = await store.importFiles([pngPath])
+    expect(imported.ok).toBe(true)
+    if (!imported.ok) return
+    const assetId = imported.value.imported[0]!.id
+
+    const created = store.createBoard({ name: '视觉探索板' })
+    expect(created.ok).toBe(true)
+    if (!created.ok) return
+    const boardId = created.value.board.id
+
+    const saved = store.saveBoardScene({
+      id: boardId,
+      elements: [
+        { id: 'item-1', type: 'image', fileId: assetId, customData: { assetId }, x: 10, y: 20, width: 200, height: 150, isDeleted: false },
+        { id: 'item-2', type: 'text', text: '留白与节奏', x: 240, y: 30, width: 180, height: 40, isDeleted: false },
+      ],
+    })
+    expect(saved.ok).toBe(true)
+    expect(store.renameBoard({ id: boardId, name: '主页视觉板' }).ok).toBe(true)
+
+    // 备份包含画板
+    const backup = await store.createBackup(backupParent)
+    expect(backup.ok).toBe(true)
+    if (!backup.ok) return
+
+    // 重开数据库后画板与场景完整保留
+    store.close()
+    store = new AssetStore(libraryDir)
+    const reopened = await store.init()
+    expect(reopened.ok).toBe(true)
+    if (!reopened.ok) return
+    expect(reopened.value.boards).toHaveLength(1)
+    expect(reopened.value.boards[0]!.name).toBe('主页视觉板')
+    expect(reopened.value.boards[0]!.elements).toHaveLength(2)
+
+    // 删除画板不影响原素材
+    expect(store.deleteBoard(boardId).ok).toBe(true)
+    expect(store.readSnapshot().boards).toHaveLength(0)
+    expect(store.readSnapshot().assets).toHaveLength(1)
+
+    // 从备份恢复可还原画板
+    const restored = await store.restoreBackup(backup.value.backupPath)
+    expect(restored.ok).toBe(true)
+    if (!restored.ok) return
+    expect(restored.value.boards).toHaveLength(1)
+    expect(restored.value.boards[0]!.name).toBe('主页视觉板')
+    expect(restored.value.boards[0]!.elements).toHaveLength(2)
+  })
+
+  it('白板粘贴图片可通过 importImageData 同步托管入库并生成缩略图', async () => {
+    const dataUrl = `data:image/png;base64,${SAMPLE_PNG.toString('base64')}`
+    const result = await store.importImageData({ dataUrl, name: '剪贴板截图', source: '白板粘贴导入', inbox: true })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.value.asset.name).toBe('剪贴板截图')
+    expect(result.value.asset.width).toBe(2)
+    expect(result.value.asset.height).toBe(3)
+    expect(result.value.asset.inbox).toBe(true)
+    expect(result.value.asset.source).toBe('白板粘贴导入')
+    expect(result.value.library.assets).toHaveLength(1)
+  })
 })

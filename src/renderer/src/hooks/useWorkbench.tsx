@@ -7,8 +7,9 @@
 import { createContext, useContext, useEffect, useReducer, useRef, useState, type ReactNode } from 'react'
 import type { Health, LibrarySnapshot, ModuleId, PaneContext, PaneId, ViewId, Workspace } from '../../../shared/contracts'
 import { contentReducer, insertAssets, type HistoryState } from '../../../shared/commands'
-import { seedBoards, seedContent, visibleAssets, type BoardItem, type DemoContent } from '../../../shared/demo'
+import { fromLibraryBoards, seedContent, visibleAssets, type BoardItem, type DemoContent } from '../../../shared/demo'
 import { changeView, constrainWidth, dropContext, MIN_SPLIT_WIDTH, navigate, toggleSplit, updateContext } from '../../../shared/workspace'
+import { createImageSceneElements, seedItemsToSceneElements } from '../lib/excalidraw-scene'
 import { useLibraryActions } from './useLibraryActions'
 import { useWorkspaceTabs, type WorkspaceTab } from './useWorkspaceTabs'
 
@@ -38,7 +39,7 @@ function useController(initial: Workspace, health: Health | null, initialLibrary
   const [workspace, setWorkspace] = useState(initial)
   const [state, dispatch] = useReducer(contentReducer, undefined, () => ({
     content: initialLibrary
-      ? { assets: initialLibrary.assets, folders: initialLibrary.folders, boards: seedBoards() }
+      ? { assets: initialLibrary.assets, folders: initialLibrary.folders, boards: fromLibraryBoards(initialLibrary.boards) }
       : seedContent(),
     histories: {},
   } as HistoryState))
@@ -199,12 +200,16 @@ function useController(initial: Workspace, health: Health | null, initialLibrary
 
   function addToBoard(pane: PaneId, boardId: string, ids: string[], at?: { x: number; y: number }) {
     const content = contentRef.current
-    const next = insertAssets(content, boardId, ids, at?.x, at?.y)
-    if (next === content) { setNotice('目标或素材已不可用，未创建引用'); return }
-    commit(boardId, next)
-    const newIds = next.boards.find(b => b.id === boardId)!.items.slice(-ids.length).map(i => i.id)
+    const board = content.boards.find(b => b.id === boardId)
+    const assetsToAdd = ids.map(id => content.assets.find(a => a.id === id)).filter((a): a is NonNullable<typeof a> => Boolean(a))
+    if (!board || !assetsToAdd.length) { setNotice('目标或素材已不可用，未创建引用'); return }
+    const existingElements = board.elements ?? seedItemsToSceneElements(board.items)
+    const added = createImageSceneElements(assetsToAdd, at?.x ?? 60, at?.y ?? 60)
+    const nextElements = [...existingElements, ...added]
+    void libraryActions.saveBoardScene(boardId, nextElements)
+    const newIds = added.map(el => String(el.id))
     setWorkspace(w => w.panes[pane].current.resourceId === boardId ? ({ ...updateContext(w, pane, { selected: newIds }), activePane: pane }) : w)
-    setNotice(`已加入 ${ids.length} 个演示引用；原素材仍在库中`)
+    setNotice(`已加入 ${assetsToAdd.length} 个图片引用；原素材仍在库中`)
   }
 
   function removeSelected(pane: PaneId) {
@@ -232,12 +237,7 @@ function useController(initial: Workspace, health: Health | null, initialLibrary
   }
 
   function newBoard() {
-    const id = `demo-board-${crypto.randomUUID()}`
-    afterEdit(() => {
-      dispatch({ type: 'add-board', board: { id, name: `未命名画板 ${contentRef.current.boards.length + 1}`, description: '演示画板，仅本次运行。', items: [] } })
-      setWorkspace(w => navigate(w, w.activePane, 'workbench', id))
-      setNotice('已新建演示画板；关闭应用后不保留内容')
-    })
+    afterEdit(() => { void libraryActions.createBoard() })
   }
 
   /* ========================================================================== *
@@ -253,7 +253,10 @@ function useController(initial: Workspace, health: Health | null, initialLibrary
     inspected, inspectedRef, setInspected, widthRef, afterEdit,
   })
 
-  useEffect(() => { document.documentElement.dataset.theme = workspace.theme }, [workspace.theme])
+  useEffect(() => {
+    document.documentElement.dataset.theme = workspace.theme
+    document.documentElement.dataset.mode = workspace.theme
+  }, [workspace.theme])
   useEffect(() => {
     if (temporary || !health) return
     let current = true

@@ -7,7 +7,10 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
 import type {
   BatchAssetsInput,
+  BoardSceneElement,
+  ImportImageDataInput,
   ImportOptions,
+  LibraryAsset,
   LibrarySnapshot,
   PaneContext,
   PaneId,
@@ -15,7 +18,7 @@ import type {
   Workspace,
 } from '../../../shared/contracts'
 import type { ContentAction } from '../../../shared/commands'
-import { visibleAssets, type DemoContent } from '../../../shared/demo'
+import { fromLibraryBoards, projectBoardItems, visibleAssets, type DemoContent } from '../../../shared/demo'
 import { navigate } from '../../../shared/workspace'
 import { PURPOSE_LABELS } from '../lib/context-display'
 
@@ -40,9 +43,10 @@ export function useLibraryActions(deps: UseLibraryActionsDeps) {
 
   function syncLibrary(snapshot: LibrarySnapshot, recordHistory = false) {
     setLibraryPath(snapshot.libraryPath)
-    const nextContent = { ...contentRef.current, assets: snapshot.assets, folders: snapshot.folders }
+    const boards = fromLibraryBoards(snapshot.boards)
+    const nextContent = { ...contentRef.current, assets: snapshot.assets, folders: snapshot.folders, boards }
     contentRef.current = nextContent
-    dispatch({ type: 'sync-library', assets: snapshot.assets, folders: snapshot.folders, recordHistory })
+    dispatch({ type: 'sync-library', assets: snapshot.assets, folders: snapshot.folders, boards, recordHistory })
   }
 
   async function persistBatch(input: BatchAssetsInput, successMessage: string) {
@@ -74,6 +78,42 @@ export function useLibraryActions(deps: UseLibraryActionsDeps) {
     setNotice(imported.length
       ? `已导入 ${imported.length} 张图片到受管素材库${skipped ? `（跳过 ${skipped} 项）` : ''}；原路径文件未改动`
       : `未导入任何图片${skipped ? `（跳过 ${skipped} 项不支持或不可读文件）` : ''}`)
+  }
+
+  async function importImageData(input: ImportImageDataInput): Promise<LibraryAsset | null> {
+    if (persistentLibrary) {
+      const result = await window.desktop!.importImageData(input)
+      if (!result.ok) { setNotice(result.error.message); return null }
+      syncLibrary(result.value.library)
+      setNotice(`已同步白板图片「${result.value.asset.name}」到素材库`)
+      return result.value.asset
+    }
+    const now = new Date().toISOString()
+    const asset: LibraryAsset = {
+      id: `asset-${crypto.randomUUID()}`,
+      name: input.name?.trim() || `白板图片 ${now.slice(11, 19).replace(/:/g, '')}`,
+      image: input.dataUrl,
+      thumbnail: input.dataUrl,
+      format: 'IMAGE',
+      byteSize: Math.round(input.dataUrl.length * 0.75),
+      width: 0,
+      height: 0,
+      purposes: [],
+      tags: [],
+      folders: input.folderId ? [input.folderId] : [],
+      inbox: input.inbox ?? true,
+      trashedAt: null,
+      source: input.source?.trim() || '白板粘贴导入',
+      rights: 'unknown',
+      createdAt: now,
+      updatedAt: now,
+    }
+    const nextAssets = [asset, ...contentRef.current.assets]
+    const nextContent = { ...contentRef.current, assets: nextAssets }
+    contentRef.current = nextContent
+    dispatch({ type: 'sync-library', assets: nextAssets, folders: nextContent.folders, boards: nextContent.boards })
+    setNotice(`已同步白板图片「${asset.name}」到素材库`)
+    return asset
   }
 
   async function updateAsset(input: UpdateAssetInput) {
@@ -157,6 +197,82 @@ export function useLibraryActions(deps: UseLibraryActionsDeps) {
       return next
     })
     setNotice('已删除文件夹；素材仍保留在全部素材中')
+  }
+
+  /* ========================================================================== *
+   *  生产画板管理（SQLite 持久化 / 网页内存）
+   * ========================================================================== */
+
+  async function createBoard(name?: string) {
+    if (persistentLibrary) {
+      const result = await window.desktop!.createBoard(name ? { name } : {})
+      if (!result.ok) { setNotice(result.error.message); return }
+      syncLibrary(result.value.library)
+      setWorkspace(w => navigate(w, w.activePane, 'workbench', result.value!.board.id))
+      setNotice(`已新建画板「${result.value.board.name}」`)
+      return
+    }
+    const id = `board-${crypto.randomUUID()}`
+    const boardName = name?.trim() || `未命名画板 ${contentRef.current.boards.length + 1}`
+    dispatch({ type: 'add-board', board: { id, name: boardName, description: '', items: [], elements: [] } })
+    setWorkspace(w => navigate(w, w.activePane, 'workbench', id))
+    setNotice(`已新建画板「${boardName}」（网页预览刷新后重置）`)
+  }
+
+  async function renameBoard(id: string, name: string) {
+    const trimmed = name.trim()
+    if (!trimmed) return
+    if (persistentLibrary) {
+      const result = await window.desktop!.renameBoard({ id, name: trimmed })
+      if (!result.ok) { setNotice(result.error.message); return }
+      syncLibrary(result.value)
+      setNotice(`已将画板重命名为「${trimmed}」`)
+      return
+    }
+    const nextBoards = contentRef.current.boards.map(b => b.id === id ? { ...b, name: trimmed } : b)
+    const nextContent = { ...contentRef.current, boards: nextBoards }
+    contentRef.current = nextContent
+    dispatch({ type: 'sync-library', assets: nextContent.assets, folders: nextContent.folders, boards: nextBoards })
+    setNotice(`已将画板重命名为「${trimmed}」`)
+  }
+
+  async function deleteBoard(id: string) {
+    if (persistentLibrary) {
+      const result = await window.desktop!.deleteBoard(id)
+      if (!result.ok) { setNotice(result.error.message); return }
+      syncLibrary(result.value)
+    } else {
+      const nextBoards = contentRef.current.boards.filter(b => b.id !== id)
+      const nextContent = { ...contentRef.current, boards: nextBoards }
+      contentRef.current = nextContent
+      dispatch({ type: 'sync-library', assets: nextContent.assets, folders: nextContent.folders, boards: nextBoards })
+    }
+    setWorkspace(w => {
+      let next = w
+      for (const pane of ['left', 'right'] as const) {
+        if (next.panes[pane].current.module === 'workbench' && next.panes[pane].current.resourceId === id) {
+          next = navigate(next, pane, 'workbench', null)
+        }
+      }
+      return next
+    })
+    setNotice('已删除画板；原素材仍保留在素材库中')
+  }
+
+  async function saveBoardScene(id: string, elements: BoardSceneElement[]) {
+    const clean = elements.filter(el => el && el.isDeleted !== true)
+    const nextBoards = contentRef.current.boards.map(b => b.id !== id ? b : {
+      ...b,
+      elements: clean,
+      items: projectBoardItems(clean),
+    })
+    const nextContent = { ...contentRef.current, boards: nextBoards }
+    contentRef.current = nextContent
+    dispatch({ type: 'sync-library', assets: nextContent.assets, folders: nextContent.folders, boards: nextBoards })
+    if (persistentLibrary) {
+      const result = await window.desktop!.saveBoardScene({ id, elements: clean })
+      if (!result.ok) setNotice(result.error.message)
+    }
   }
 
   /* ========================================================================== *
@@ -323,7 +439,8 @@ export function useLibraryActions(deps: UseLibraryActionsDeps) {
   }
 
   return {
-    importAssets, updateAsset, createFolder, renameFolder, deleteFolder,
+    importAssets, importImageData, updateAsset, createFolder, renameFolder, deleteFolder,
+    createBoard, renameBoard, deleteBoard, saveBoardScene,
     backupLibrary, restoreLibrary, organizeSelected, trashSelected,
     restoreSelected, purgeSelected, completeInbox, dropAssetsToContext,
   }

@@ -58,6 +58,14 @@ export const importOptionsSchema = z.object({
   inbox: z.boolean().optional(),
 }).strict()
 
+export const importImageDataSchema = z.object({
+  dataUrl: z.string().min(32).max(40 * 1024 * 1024),
+  name: z.string().trim().min(1).max(120).optional(),
+  folderId: safeIdSchema.nullable().optional(),
+  inbox: z.boolean().optional(),
+  source: z.string().trim().min(1).max(120).optional(),
+}).strict()
+
 export const updateAssetSchema = z.object({
   id: safeIdSchema,
   name: z.string().trim().min(1).max(200).optional(),
@@ -81,6 +89,19 @@ export const batchAssetsSchema = z.object({
 
 export const folderNameSchema = z.string().trim().min(1).max(80)
 export const renameFolderSchema = z.object({ id: safeIdSchema, name: folderNameSchema }).strict()
+export const createBoardSchema = z.object({
+  name: z.string().trim().min(1).max(120).optional(),
+  description: z.string().max(400).optional(),
+}).strict()
+export const renameBoardSchema = z.object({
+  id: safeIdSchema,
+  name: z.string().trim().min(1).max(120),
+  description: z.string().max(400).optional(),
+}).strict()
+export const saveBoardSceneSchema = z.object({
+  id: safeIdSchema,
+  elements: z.array(z.record(z.string(), z.unknown())).max(5000),
+}).strict()
 
 export type Purpose = z.infer<typeof purposeSchema>
 export type PaneId = z.infer<typeof paneIdSchema>
@@ -91,6 +112,16 @@ export type Workspace = z.infer<typeof workspaceSchema>
 export type InteractionPreferences = z.infer<typeof interactionSchema>
 export type Theme = Workspace['theme']
 export type LibraryFolder = { id: string; name: string; createdAt: string; updatedAt: string }
+export type BoardSceneElement = Record<string, unknown>
+export type LibraryBoard = {
+  id: string
+  name: string
+  description: string
+  engine: 'excalidraw'
+  elements: BoardSceneElement[]
+  createdAt: string
+  updatedAt: string
+}
 export type LibraryAsset = {
   id: string
   name: string
@@ -113,6 +144,7 @@ export type LibraryAsset = {
 export type LibrarySnapshot = {
   assets: LibraryAsset[]
   folders: LibraryFolder[]
+  boards: LibraryBoard[]
   libraryPath: string
 }
 export type ImportSummary = { imported: LibraryAsset[]; skipped: number; library: LibrarySnapshot }
@@ -120,6 +152,10 @@ export type BackupSummary = { backupPath: string; assetCount: number; fileCount:
 export type UpdateAssetInput = z.infer<typeof updateAssetSchema>
 export type BatchAssetsInput = z.infer<typeof batchAssetsSchema>
 export type ImportOptions = z.infer<typeof importOptionsSchema>
+export type ImportImageDataInput = z.infer<typeof importImageDataSchema>
+export type CreateBoardInput = z.infer<typeof createBoardSchema>
+export type RenameBoardInput = z.infer<typeof renameBoardSchema>
+export type SaveBoardSceneInput = z.infer<typeof saveBoardSceneSchema>
 export type ErrorCode = 'INVALID_ARGUMENT' | 'FORBIDDEN' | 'READ_FAILED' | 'WRITE_FAILED' | 'UNSUPPORTED_VERSION'
 export type Result<T> = { ok: true; value: T } | { ok: false; error: { code: ErrorCode; message: string } }
 export type Health = { platform: string; arch: string; electron: string; chromium: string; node: string; sandbox: boolean }
@@ -129,11 +165,16 @@ export type DesktopAPI = {
   saveWorkspace: (workspace: Workspace) => Promise<Result<null>>
   readLibrary: () => Promise<Result<LibrarySnapshot>>
   importAssets: (options?: ImportOptions) => Promise<Result<ImportSummary | null>>
+  importImageData: (input: ImportImageDataInput) => Promise<Result<{ asset: LibraryAsset; library: LibrarySnapshot }>>
   updateAsset: (input: UpdateAssetInput) => Promise<Result<LibrarySnapshot>>
   batchAssets: (input: BatchAssetsInput) => Promise<Result<LibrarySnapshot>>
   createFolder: (name: string) => Promise<Result<LibrarySnapshot>>
   renameFolder: (input: { id: string; name: string }) => Promise<Result<LibrarySnapshot>>
   deleteFolder: (id: string) => Promise<Result<LibrarySnapshot>>
+  createBoard: (input?: CreateBoardInput) => Promise<Result<{ board: LibraryBoard; library: LibrarySnapshot }>>
+  renameBoard: (input: RenameBoardInput) => Promise<Result<LibrarySnapshot>>
+  deleteBoard: (id: string) => Promise<Result<LibrarySnapshot>>
+  saveBoardScene: (input: SaveBoardSceneInput) => Promise<Result<LibrarySnapshot>>
   backupLibrary: () => Promise<Result<BackupSummary | null>>
   restoreLibrary: () => Promise<Result<LibrarySnapshot | null>>
 }
@@ -143,11 +184,16 @@ export const channels = Object.freeze({
   saveWorkspace: 'workbench:save-workspace',
   readLibrary: 'workbench:read-library',
   importAssets: 'workbench:import-assets',
+  importImageData: 'workbench:import-image-data',
   updateAsset: 'workbench:update-asset',
   batchAssets: 'workbench:batch-assets',
   createFolder: 'workbench:create-folder',
   renameFolder: 'workbench:rename-folder',
   deleteFolder: 'workbench:delete-folder',
+  createBoard: 'workbench:create-board',
+  renameBoard: 'workbench:rename-board',
+  deleteBoard: 'workbench:delete-board',
+  saveBoardScene: 'workbench:save-board-scene',
   backupLibrary: 'workbench:backup-library',
   restoreLibrary: 'workbench:restore-library',
 })

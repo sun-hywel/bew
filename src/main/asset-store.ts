@@ -12,13 +12,19 @@ import {
   failure,
   type BackupSummary,
   type BatchAssetsInput,
+  type BoardSceneElement,
+  type CreateBoardInput,
+  type ImportImageDataInput,
   type ImportOptions,
   type ImportSummary,
   type LibraryAsset,
+  type LibraryBoard,
   type LibraryFolder,
   type LibrarySnapshot,
   type Purpose,
+  type RenameBoardInput,
   type Result,
+  type SaveBoardSceneInput,
   type UpdateAssetInput,
 } from '../shared/contracts'
 import { readRegularFileNoFollow, sha256Hex, writeFileAtomic } from './fs-safe'
@@ -58,6 +64,8 @@ export class AssetStore {
       }
       if (versionRow.user_version === 0) {
         this.applySchema(db)
+      } else if (versionRow.user_version === 1) {
+        this.migrateToV2(db)
       }
       this.db = db
       return { ok: true, value: this.readSnapshot() }
@@ -115,12 +123,54 @@ export class AssetStore {
         tag_id TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
         PRIMARY KEY (asset_id, tag_id)
       );
+      CREATE TABLE IF NOT EXISTS boards (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        engine TEXT NOT NULL DEFAULT 'excalidraw',
+        scene_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS board_assets (
+        board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+        asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+        instance_count INTEGER NOT NULL DEFAULT 1,
+        PRIMARY KEY (board_id, asset_id)
+      );
       CREATE INDEX IF NOT EXISTS idx_assets_trashed_created ON assets(trashed_at, created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_assets_inbox ON assets(inbox);
       CREATE INDEX IF NOT EXISTS idx_assets_sha256 ON assets(sha256);
       CREATE INDEX IF NOT EXISTS idx_asset_folders_folder ON asset_folders(folder_id);
       CREATE INDEX IF NOT EXISTS idx_asset_tags_tag ON asset_tags(tag_id);
       CREATE INDEX IF NOT EXISTS idx_asset_purposes_purpose ON asset_purposes(purpose);
+      CREATE INDEX IF NOT EXISTS idx_boards_updated ON boards(updated_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_board_assets_asset ON board_assets(asset_id);
+      PRAGMA user_version = ${LIBRARY_SCHEMA_VERSION};
+      COMMIT;
+    `)
+  }
+
+  private migrateToV2(db: DatabaseSync): void {
+    db.exec(`
+      BEGIN;
+      CREATE TABLE IF NOT EXISTS boards (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        engine TEXT NOT NULL DEFAULT 'excalidraw',
+        scene_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS board_assets (
+        board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+        asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+        instance_count INTEGER NOT NULL DEFAULT 1,
+        PRIMARY KEY (board_id, asset_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_boards_updated ON boards(updated_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_board_assets_asset ON board_assets(asset_id);
       PRAGMA user_version = ${LIBRARY_SCHEMA_VERSION};
       COMMIT;
     `)
@@ -206,7 +256,32 @@ export class AssetStore {
       }
     })
 
-    return { assets, folders, libraryPath: this.rootDir }
+    const boardRows = db.prepare(`
+      SELECT id, name, description, engine, scene_json, created_at, updated_at
+      FROM boards
+      ORDER BY created_at ASC, rowid ASC
+    `).all() as Array<{
+      id: string; name: string; description: string; engine: 'excalidraw'
+      scene_json: string; created_at: string; updated_at: string
+    }>
+    const boards: LibraryBoard[] = boardRows.map(row => {
+      let elements: BoardSceneElement[] = []
+      try {
+        const parsed: unknown = JSON.parse(row.scene_json)
+        if (Array.isArray(parsed)) elements = parsed as BoardSceneElement[]
+      } catch { elements = [] }
+      return {
+        id: row.id,
+        name: row.name,
+        description: row.description,
+        engine: row.engine === 'excalidraw' ? 'excalidraw' : 'excalidraw',
+        elements,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      }
+    })
+
+    return { assets, folders, boards, libraryPath: this.rootDir }
   }
 
   async importFiles(sourcePaths: string[], options: ImportOptions = {}): Promise<Result<ImportSummary>> {
@@ -297,6 +372,83 @@ export class AssetStore {
     const importedSet = new Set(importedIds)
     const imported = library.assets.filter(asset => importedSet.has(asset.id))
     return { ok: true, value: { imported, skipped, library } }
+  }
+
+  async importImageData(input: ImportImageDataInput): Promise<Result<{ asset: LibraryAsset; library: LibrarySnapshot }>> {
+    const db = this.requireDb()
+    const match = /^data:image\/([a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/i.exec(input.dataUrl)
+    if (!match) return failure('INVALID_ARGUMENT', '图片数据格式不受支持。')
+    const rawSub = match[1]!.toLowerCase()
+    const extKey = rawSub === 'jpeg' ? 'jpg' : rawSub === 'svg+xml' ? 'svg' : rawSub
+    const info = formatForExtension(extKey)
+    if (!info) return failure('INVALID_ARGUMENT', '图片格式不受支持。')
+    const buffer = Buffer.from(match[2]!, 'base64')
+    if (buffer.length <= 0 || buffer.length > MAX_IMPORT_BYTES) return failure('INVALID_ARGUMENT', '图片体积超出限制。')
+
+    const hash = sha256Hex(buffer)
+    const prefix = hash.slice(0, 2)
+    const storageRelPath = `objects/${prefix}/${hash}.${info.ext}`
+    const storageAbsPath = join(this.rootDir, storageRelPath)
+    await mkdir(join(this.objectsDir, prefix), { recursive: true, mode: 0o700 })
+    const existingBlob = await lstat(storageAbsPath).catch(() => null)
+    if (!existingBlob) await writeFileAtomic(storageAbsPath, buffer)
+
+    const dimensions = parseImageDimensions(buffer, info.ext) ?? this.media.inspect?.(buffer) ?? { width: 0, height: 0 }
+    let thumbRelPath: string | null = null
+    if (info.raster && this.media.thumbnail) {
+      const candidateRel = `thumbs/${prefix}/${hash}.jpg`
+      const candidateAbs = join(this.rootDir, candidateRel)
+      const existingThumb = await lstat(candidateAbs).catch(() => null)
+      if (existingThumb) {
+        thumbRelPath = candidateRel
+      } else {
+        try {
+          const thumbBuffer = this.media.thumbnail(buffer, 480)
+          if (thumbBuffer && thumbBuffer.length > 0) {
+            await mkdir(join(this.thumbsDir, prefix), { recursive: true, mode: 0o700 })
+            await writeFileAtomic(candidateAbs, thumbBuffer)
+            thumbRelPath = candidateRel
+          }
+        } catch { thumbRelPath = null }
+      }
+    }
+
+    let validFolderId: string | null = null
+    if (input.folderId) {
+      const exists = db.prepare('SELECT id FROM folders WHERE id = ?').get(input.folderId) as { id: string } | undefined
+      if (exists) validFolderId = exists.id
+    }
+
+    const now = new Date().toISOString()
+    const assetId = `asset-${randomUUID()}`
+    const name = input.name?.trim() || `白板图片 ${now.slice(11, 19).replace(/:/g, '')}`
+    const source = input.source?.trim() || '白板粘贴导入'
+    const inbox = input.inbox ?? true
+
+    db.exec('BEGIN;')
+    try {
+      db.prepare(`
+        INSERT INTO assets (
+          id, name, sha256, ext, mime, format, byte_size, width, height,
+          storage_rel_path, thumb_rel_path, inbox, source, original_filename, rights, created_at, updated_at, trashed_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unknown', ?, ?, NULL)
+      `).run(
+        assetId, name, hash, info.ext, info.mime, info.format, buffer.length,
+        dimensions.width, dimensions.height, storageRelPath, thumbRelPath,
+        inbox ? 1 : 0, source, `${name}.${info.ext}`, now, now,
+      )
+      if (validFolderId) {
+        db.prepare('INSERT OR IGNORE INTO asset_folders (asset_id, folder_id) VALUES (?, ?)').run(assetId, validFolderId)
+      }
+      db.exec('COMMIT;')
+    } catch {
+      db.exec('ROLLBACK;')
+      return failure('WRITE_FAILED', '保存白板粘贴图片失败。')
+    }
+
+    const library = this.readSnapshot()
+    const asset = library.assets.find(a => a.id === assetId)!
+    return { ok: true, value: { asset, library } }
   }
 
   updateAsset(input: UpdateAssetInput): Result<LibrarySnapshot> {
@@ -442,6 +594,79 @@ export class AssetStore {
     const result = db.prepare('DELETE FROM folders WHERE id = ?').run(id)
     if (!result.changes) return failure('INVALID_ARGUMENT', '文件夹不存在。')
     return { ok: true, value: this.readSnapshot() }
+  }
+
+  createBoard(input: CreateBoardInput = {}): Result<{ board: LibraryBoard; library: LibrarySnapshot }> {
+    const db = this.requireDb()
+    const count = (db.prepare('SELECT COUNT(*) AS count FROM boards').get() as { count: number }).count
+    const name = input.name?.trim() || `未命名画板 ${count + 1}`
+    const description = input.description?.trim() ?? ''
+    const now = new Date().toISOString()
+    const id = `board-${randomUUID()}`
+    try {
+      db.prepare(`
+        INSERT INTO boards (id, name, description, engine, scene_json, created_at, updated_at)
+        VALUES (?, ?, ?, 'excalidraw', '[]', ?, ?)
+      `).run(id, name, description, now, now)
+      const library = this.readSnapshot()
+      const board = library.boards.find(b => b.id === id)!
+      return { ok: true, value: { board, library } }
+    } catch {
+      return failure('WRITE_FAILED', '创建画板失败。')
+    }
+  }
+
+  renameBoard(input: RenameBoardInput): Result<LibrarySnapshot> {
+    const db = this.requireDb()
+    const trimmed = input.name.trim()
+    if (!trimmed) return failure('INVALID_ARGUMENT', '画板名称不能为空。')
+    const now = new Date().toISOString()
+    const result = input.description !== undefined
+      ? db.prepare('UPDATE boards SET name = ?, description = ?, updated_at = ? WHERE id = ?').run(trimmed, input.description, now, input.id)
+      : db.prepare('UPDATE boards SET name = ?, updated_at = ? WHERE id = ?').run(trimmed, now, input.id)
+    if (!result.changes) return failure('INVALID_ARGUMENT', '画板不存在。')
+    return { ok: true, value: this.readSnapshot() }
+  }
+
+  deleteBoard(id: string): Result<LibrarySnapshot> {
+    const db = this.requireDb()
+    const result = db.prepare('DELETE FROM boards WHERE id = ?').run(id)
+    if (!result.changes) return failure('INVALID_ARGUMENT', '画板不存在。')
+    return { ok: true, value: this.readSnapshot() }
+  }
+
+  saveBoardScene(input: SaveBoardSceneInput): Result<LibrarySnapshot> {
+    const db = this.requireDb()
+    const exists = db.prepare('SELECT id FROM boards WHERE id = ?').get(input.id) as { id: string } | undefined
+    if (!exists) return failure('INVALID_ARGUMENT', '画板不存在。')
+    const now = new Date().toISOString()
+    const sanitized = input.elements.filter(el => el && el.isDeleted !== true)
+    const refCounts = new Map<string, number>()
+    for (const el of sanitized) {
+      if (el.type !== 'image') continue
+      const custom = typeof el.customData === 'object' && el.customData !== null ? (el.customData as Record<string, unknown>) : null
+      const assetId = typeof custom?.assetId === 'string' ? custom.assetId : typeof el.fileId === 'string' ? el.fileId : null
+      if (assetId) refCounts.set(assetId, (refCounts.get(assetId) ?? 0) + 1)
+    }
+    const serialized = JSON.stringify(sanitized)
+    if (Buffer.byteLength(serialized) > 16 * 1024 * 1024) {
+      return failure('INVALID_ARGUMENT', '画板场景体积超出限制。')
+    }
+    db.exec('BEGIN;')
+    try {
+      db.prepare('UPDATE boards SET scene_json = ?, updated_at = ? WHERE id = ?').run(serialized, now, input.id)
+      db.prepare('DELETE FROM board_assets WHERE board_id = ?').run(input.id)
+      const checkAsset = db.prepare('SELECT 1 FROM assets WHERE id = ?')
+      const insertRef = db.prepare('INSERT OR REPLACE INTO board_assets (board_id, asset_id, instance_count) VALUES (?, ?, ?)')
+      for (const [assetId, count] of refCounts) {
+        if (checkAsset.get(assetId)) insertRef.run(input.id, assetId, count)
+      }
+      db.exec('COMMIT;')
+      return { ok: true, value: this.readSnapshot() }
+    } catch {
+      db.exec('ROLLBACK;')
+      return failure('WRITE_FAILED', '保存画板内容失败。')
+    }
   }
 
   async resolveMediaFile(relPath: string): Promise<string | null> {

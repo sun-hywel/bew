@@ -1,16 +1,18 @@
 /**
- * [INPUT]: 依赖 useWorkbench、lib/drag、lib/context-display 与 shared/contracts。
+ * [INPUT]: 依赖 useWorkbench、lib/drag、lib/context-display、shared/contracts 与 @cloudflare/kumo Button。
  * [OUTPUT]: 提供 TabBar 顶部工作区标签栏（图标、标题、分栏标记、关闭按钮、新建标签与拖入新开标签）。
  * [POS]: 顶部标题栏右侧的工作区标签条；不改变底层持久化数据契约。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { useRef, useState } from 'react'
 import { Columns2, Folder, FolderCog, Hash, Inbox, Layers2, LayoutDashboard, LayoutGrid, Plus, Trash2, X, type LucideIcon } from 'lucide-react'
+import { Button } from '@cloudflare/kumo'
 import { contextSchema, type LibraryFolder, type PaneContext } from '../../../shared/contracts'
 import type { DemoContent } from '../../../shared/demo'
 import { useWorkbench, type WorkspaceTab } from '../hooks/useWorkbench'
 import { NAV_DRAG } from '../lib/drag'
 import { describeContextTitle } from '../lib/context-display'
+import { cn } from '../lib/utils'
 import { IconButton } from './controls'
 
 function contextIcon(context: PaneContext): LucideIcon {
@@ -80,54 +82,82 @@ export function TabBar() {
   const canClose = w.tabs.length > 1
   return (
     <div
-      className={`tabbar ${dropOver ? 'is-drop-over' : ''}`}
+      className={cn(
+        'flex h-full min-w-0 flex-1 items-center gap-1 pr-2',
+        dropOver && 'rounded-md bg-kumo-info-tint/60 ring-1 ring-inset ring-kumo-brand',
+      )}
       data-testid="workspace-tabbar"
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
-      <div className="tab-strip" role="tablist" aria-label="工作区标签页">
+      <div className="no-scrollbar flex min-w-0 items-center gap-1 overflow-x-auto" role="tablist" aria-label="工作区标签页">
         {w.tabs.map((tab, index) => {
           const isActive = tab.id === w.activeTabId
           const { title, icon: Icon, tooltip } = describeTab(tab, w.content.boards, w.content.folders)
           return (
             <div
               key={tab.id}
-              className={`tab-item ${isActive ? 'is-active' : ''} ${canClose ? 'can-close' : ''}`}
+              className={cn(
+                'app-no-drag group relative flex h-7 min-w-[112px] max-w-[220px] flex-[0_1_196px] items-center rounded-md border transition-colors',
+                isActive
+                  ? 'border-kumo-line bg-kumo-base text-kumo-strong shadow-xs'
+                  : 'border-transparent bg-kumo-recessed/70 text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default',
+              )}
               data-testid={`workspace-tab-${index}`}
-              onAuxClick={event => { if (event.button === 1 && canClose) { event.preventDefault(); w.closeTab(tab.id) } }}
+              onAuxClick={event => {
+                if (event.button === 1 && canClose) {
+                  event.preventDefault()
+                  w.closeTab(tab.id)
+                }
+              }}
             >
-              <button
+              <Button
                 ref={node => { tabRefs.current[tab.id] = node }}
                 type="button"
+                variant="ghost"
+                size="xs"
                 role="tab"
                 aria-selected={isActive}
                 tabIndex={isActive ? 0 : -1}
-                className="tab-trigger"
+                className={cn(
+                  'h-full min-w-0 flex-1 justify-start gap-2 rounded-md border-0 bg-transparent px-2 text-xs shadow-none ring-0 hover:bg-transparent',
+                  isActive ? 'font-medium text-kumo-strong' : 'font-normal text-inherit',
+                  canClose && 'pr-7',
+                )}
                 title={tooltip}
                 onClick={() => w.switchTab(tab.id)}
                 onKeyDown={event => handleKeyDown(event, index)}
               >
-                <Icon size={13} strokeWidth={1.7} className="tab-icon" />
-                <span className="tab-label">{title}</span>
-                {tab.split && <Columns2 size={12} strokeWidth={1.6} className="tab-split-icon" aria-hidden="true" />}
-              </button>
+                <Icon size={13} strokeWidth={1.7} className={isActive ? 'text-kumo-strong' : 'text-kumo-subtle'} />
+                <span className="min-w-0 flex-1 truncate text-left">{title}</span>
+                {tab.split && <Columns2 size={12} strokeWidth={1.6} className="shrink-0 text-kumo-subtle" aria-hidden="true" />}
+              </Button>
               {canClose && (
-                <button
+                <Button
                   type="button"
-                  className="tab-close"
+                  variant="ghost"
+                  size="xs"
+                  shape="square"
+                  className={cn(
+                    'absolute right-1 top-1/2 size-5 -translate-y-1/2 p-0 text-kumo-subtle transition-opacity hover:text-kumo-default',
+                    isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100',
+                  )}
                   aria-label={`关闭标签页 ${title}`}
                   title="关闭标签页"
-                  onClick={event => { event.stopPropagation(); w.closeTab(tab.id) }}
+                  onClick={event => {
+                    event.stopPropagation()
+                    w.closeTab(tab.id)
+                  }}
                 >
                   <X size={12} strokeWidth={1.75} />
-                </button>
+                </Button>
               )}
             </div>
           )
         })}
       </div>
-      <IconButton label="新建标签页" icon={Plus} className="tab-new" onClick={() => w.openTab()} />
+      <IconButton label="新建标签页" icon={Plus} size="xs" onClick={() => w.openTab()} />
     </div>
   )
 }

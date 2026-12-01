@@ -48,9 +48,10 @@ test('真实 IPC、操作系统沙箱、非法载荷和来源/路径拒绝', asy
   expect(health.require).toBe('undefined')
   expect(health.process).toBe('undefined')
   expect(health.keys.sort()).toEqual([
-    'backupLibrary', 'batchAssets', 'createFolder', 'deleteFolder',
-    'health', 'importAssets', 'readLibrary', 'readWorkspace',
-    'renameFolder', 'restoreLibrary', 'saveWorkspace', 'updateAsset',
+    'backupLibrary', 'batchAssets', 'createBoard', 'createFolder',
+    'deleteBoard', 'deleteFolder', 'health', 'importAssets',
+    'importImageData', 'readLibrary', 'readWorkspace', 'renameBoard',
+    'renameFolder', 'restoreLibrary', 'saveBoardScene', 'saveWorkspace', 'updateAsset',
   ])
   const invalid = await page.evaluate(async () => window.desktop!.saveWorkspace({ path: '/etc/passwd' } as never))
   expect(invalid.ok).toBe(false)
@@ -76,10 +77,12 @@ test('真实 IPC、操作系统沙箱、非法载荷和来源/路径拒绝', asy
 
 test('主题与工作空间设置重启恢复；写失败明确提示且重试可恢复', async () => {
   await page.getByTestId('nav-library').click()
+  const lightColor = await page.getByTestId('nav-library').evaluate(node => getComputedStyle(node).color)
   await page.getByRole('textbox', { name: '搜索当前集合' }).fill('建筑')
   await page.getByRole('button', { name: '切换深色', exact: true }).click()
   await saved()
-  await expect(page.getByTestId('nav-library')).toHaveCSS('color', 'rgb(237, 237, 237)')
+  await expect(page.locator('html')).toHaveAttribute('data-mode', 'dark')
+  await expect.poll(() => page.getByTestId('nav-library').evaluate(node => getComputedStyle(node).color)).not.toBe(lightColor)
   await app.close(); await launch()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await expect(page.getByRole('textbox', { name: '搜索当前集合' })).toHaveValue('建筑')
@@ -127,7 +130,7 @@ test('设计系统目录、搜索、代码/API、双主题与窄窗阅读', asyn
   const navigation = browser.getByRole('complementary', { name: '设计系统目录' })
   await navigation.getByRole('button', { name: 'Colors 颜色', exact: true }).click()
   await expect(navigation.getByRole('button', { name: 'Colors 颜色', exact: true })).toHaveAttribute('aria-current', 'page')
-  await expect(browser.locator('[data-theme="dark"] .ds-color-token').first()).toContainText('#0a0a0a')
+  await expect(browser.locator('[data-theme="dark"] .ds-color-token').first()).toContainText('--color-kumo-canvas')
   await navigation.getByRole('button', { name: '组件总览 8', exact: true }).click()
   await browser.getByRole('button', { name: '设计系统切换深色', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
@@ -153,7 +156,7 @@ test('Base UI 菜单键盘、页签漫游、提示与弹窗焦点返回', async 
   await expect(page.getByRole('button', { name: '参考', exact: true })).toBeFocused()
   const more = page.getByRole('button', { name: '窗格更多操作', exact: true })
   await more.focus(); await page.keyboard.press('ArrowDown')
-  await expect(page.getByRole('menuitem', { name: '生产白板引擎：阶段 3', exact: true })).toHaveAttribute('aria-disabled', 'true')
+  await expect(page.getByRole('menuitem', { name: 'Eagle 迁库 / 原生外拖：阶段 4', exact: true })).toHaveAttribute('aria-disabled', 'true')
   await expect(page.getByRole('menuitem', { name: '在另一栏打开', exact: true })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(page.getByTestId('pane-right')).toBeVisible()

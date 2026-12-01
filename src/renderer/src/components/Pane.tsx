@@ -9,18 +9,51 @@ import { visibleAssets } from '../../../shared/demo'
 import type { PaneId } from '../../../shared/contracts'
 import { useWorkbench } from '../hooks/useWorkbench'
 import { describeContextTitle } from '../lib/context-display'
+import { cn } from '../lib/utils'
 import { PaneToolbar } from './PaneToolbar'
 import { AssetView, BoardHome } from './AssetView'
 import { Canvas } from './Canvas'
 
 export function Pane({ id, separator }: { id: PaneId; separator: ReactNode }) {
-  const w = useWorkbench(), c = w.workspace.panes[id].current
+  const w = useWorkbench()
+  const c = w.workspace.panes[id].current
   const active = id === w.workspace.activePane
   const title = describeContextTitle(c, w.content.boards, w.content.folders)
   const results = visibleAssets(w.content, c)
-  return <Fragment><section className={`pane ${active ? 'is-focused' : ''}`} data-pane={id} data-testid={`pane-${id}`} aria-label={`${id === 'left' ? '左' : '右'}侧窗格 · ${title}`} tabIndex={-1} onPointerDownCapture={() => w.focusPane(id)} onFocusCapture={() => w.focusPane(id)}>
-    <PaneToolbar pane={id} title={title} count={c.view === 'boards' ? w.content.boards.length : results.length} />
-    <div className="pane-content">{c.view === 'boards' ? <BoardHome pane={id} /> : c.view === 'canvas' ? <Canvas pane={id} /> : <AssetView pane={id} />}</div>
-  </section>{separator}</Fragment>
-}
 
+  return (
+    <Fragment>
+      <section
+        className={cn(
+          'pane @container relative flex min-h-0 min-w-0 flex-col bg-kumo-base outline-none',
+          active && 'is-focused',
+        )}
+        data-pane={id}
+        data-testid={`pane-${id}`}
+        aria-label={`${id === 'left' ? '左' : '右'}侧窗格 · ${title}`}
+        tabIndex={-1}
+        onPointerDownCapture={() => w.focusPane(id)}
+        onFocusCapture={() => w.focusPane(id)}
+      >
+        {w.workspace.split && (
+          <div
+            className={cn(
+              'pointer-events-none absolute inset-x-0 top-0 z-10 h-0.5 transition-colors',
+              active ? 'bg-kumo-brand' : 'bg-transparent',
+            )}
+            aria-hidden="true"
+          />
+        )}
+        <PaneToolbar
+          pane={id}
+          title={title}
+          count={c.view === 'boards' ? w.content.boards.length : results.length}
+        />
+        <div className="pane-content relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          {c.view === 'boards' ? <BoardHome pane={id} /> : c.view === 'canvas' ? <Canvas pane={id} /> : <AssetView pane={id} />}
+        </div>
+      </section>
+      {separator}
+    </Fragment>
+  )
+}
