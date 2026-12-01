@@ -277,7 +277,7 @@ export function FoundationPage({ id }: { id: 'colors' | 'typography' | 'spacing'
             { icon: Check, title: '状态可读', text: '错误、选中、禁用与保存结果同时提供语义属性和可读文本。' },
           ].map(({ icon: Icon, title, text }) => (
             <div key={title} className="flex flex-col gap-1.5 rounded-lg border border-kumo-line bg-kumo-base p-3.5">
-              <Icon size={18} className="text-kumo-brand" />
+              <Icon size={18} className="text-kumo-info" />
               <h4 className="text-xs font-semibold text-kumo-strong">{title}</h4>
               <p className="text-xs text-kumo-subtle">{text}</p>
             </div>

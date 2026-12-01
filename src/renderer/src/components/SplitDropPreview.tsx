@@ -78,7 +78,7 @@ export function SplitDropPreview({
               )}
               style={cardStyle}
             >
-              <span className="grid size-11 place-items-center rounded-xl border border-kumo-line bg-kumo-base text-kumo-brand shadow-xs">
+              <span className="grid size-11 place-items-center rounded-xl border border-kumo-line bg-kumo-base text-kumo-info shadow-xs">
                 <Columns2 size={20} />
               </span>
               <strong className="max-w-[75%] truncate text-sm font-semibold text-kumo-strong">{label}</strong>

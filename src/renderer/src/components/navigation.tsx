@@ -109,7 +109,7 @@ export function NavigationItem({
     >
       <Icon size={15} strokeWidth={1.6} />
       <span className="min-w-0 flex-1 truncate text-left">{label}</span>
-      {other && <span className="size-1.5 shrink-0 rounded-full bg-kumo-subtle" aria-hidden="true" title="另一栏已打开" />}
+      {other && <span className="size-1.5 shrink-0 rounded-full bg-kumo-interact" aria-hidden="true" title="另一栏已打开" />}
       {count !== undefined && <span className="text-[11px] tabular-nums text-kumo-subtle">{count}</span>}
     </Button>
   )

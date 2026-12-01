@@ -31,7 +31,7 @@ export function AssetBatchBar({ pane }: { pane: PaneId }) {
       data-history-domain="library"
     >
       <span className="flex shrink-0 items-center gap-1.5 text-xs font-medium tabular-nums text-kumo-strong" aria-live="polite">
-        <CheckCheck size={14} className="text-kumo-brand" />已选 {c.selected.length} 项
+        <CheckCheck size={14} className="text-kumo-info" />已选 {c.selected.length} 项
       </span>
       <div className="flex items-center gap-1.5">
         {c.module === 'trash' ? (

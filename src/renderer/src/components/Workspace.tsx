@@ -169,7 +169,7 @@ export function Workspace() {
                         }
                       }}
                     >
-                      <span className="h-8 w-0.5 rounded-full bg-kumo-line transition-colors group-hover:bg-kumo-subtle" />
+                      <span className="h-8 w-0.5 rounded-full bg-kumo-line transition-colors group-hover:bg-kumo-interact" />
                     </div>
                   ) : null
                 }

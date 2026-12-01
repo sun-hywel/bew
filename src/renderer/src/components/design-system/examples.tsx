@@ -159,7 +159,7 @@ export function PatternExample({ id }: { id: PatternId }) {
       return (
         <div className="grid w-full grid-cols-2 gap-2 rounded-lg border border-kumo-line bg-kumo-recessed p-2">
           <div className="rounded border border-kumo-line bg-kumo-base p-2 text-center text-[11px] text-kumo-default">左侧窗格</div>
-          <div className="rounded border border-dashed border-kumo-brand bg-kumo-info-tint/60 p-2 text-center text-[11px] font-medium text-kumo-brand">右侧分屏预览</div>
+          <div className="rounded border border-dashed border-kumo-brand bg-kumo-info-tint/60 p-2 text-center text-[11px] font-medium text-kumo-info">右侧分屏预览</div>
         </div>
       )
     case 'sidebar-navigation':

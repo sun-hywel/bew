@@ -191,7 +191,7 @@ export function AssetView({ pane }: { pane: PaneId }) {
             'grid size-5 place-items-center rounded border shadow-xs transition-colors',
             isSelected
               ? 'border-kumo-brand bg-kumo-brand text-kumo-inverse'
-              : 'border-kumo-line bg-kumo-base/95 text-transparent hover:border-kumo-subtle',
+              : 'border-kumo-line bg-kumo-base/95 text-transparent hover:border-kumo-interact',
           )}
         >
           <Check size={12} strokeWidth={2.5} />
@@ -227,7 +227,7 @@ export function AssetView({ pane }: { pane: PaneId }) {
           className={cn(
             'grid size-6 place-items-center rounded-md border shadow-xs',
             active
-              ? 'border-kumo-brand bg-kumo-info-tint text-kumo-brand'
+              ? 'border-kumo-brand bg-kumo-info-tint text-kumo-info'
               : 'border-kumo-line bg-kumo-base/95 text-kumo-default',
           )}
         >

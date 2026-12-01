@@ -125,7 +125,7 @@ export function PaneToolbar({ pane, title, count }: { pane: PaneId; title: strin
                       variant="ghost"
                       size="sm"
                       shape="square"
-                      className={cn('relative shrink-0', c.purpose !== 'all' && 'text-kumo-brand')}
+                      className={cn('relative shrink-0', c.purpose !== 'all' && 'text-kumo-info')}
                       aria-label={PURPOSE_SHORT_LABELS[c.purpose]}
                       title={`用途：${PURPOSE_SHORT_LABELS[c.purpose]}`}
                     >
@@ -142,7 +142,7 @@ export function PaneToolbar({ pane, title, count }: { pane: PaneId; title: strin
                     {(['all', 'reference', 'usable', 'unclassified'] as const).map(purpose => (
                       <DropdownMenu.Item key={purpose} onClick={() => w.filter(pane, { purpose })}>
                         <span className="flex-1">{PURPOSE_SHORT_LABELS[purpose]}</span>
-                        {c.purpose === purpose && <Check size={13} className="ml-2 text-kumo-brand" />}
+                        {c.purpose === purpose && <Check size={13} className="ml-2 text-kumo-info" />}
                       </DropdownMenu.Item>
                     ))}
                   </DropdownMenu.Group>
