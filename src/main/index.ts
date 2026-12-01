@@ -247,9 +247,12 @@ await registerResources()
 session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
 session.defaultSession.setPermissionCheckHandler(() => false)
 session.defaultSession.on('will-download', event => event.preventDefault())
+const devHost = devOrigin ? new URL(devOrigin).host : ''
 session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
   const url = new URL(details.url)
-  const allowed = url.protocol === 'workbench:' && (url.hostname === 'app' || url.hostname === 'media') || Boolean(devOrigin && url.origin === devOrigin)
+  const allowed =
+    (url.protocol === 'workbench:' && (url.hostname === 'app' || url.hostname === 'media')) ||
+    Boolean(devOrigin && (url.origin === devOrigin || (url.protocol === 'ws:' && url.host === devHost)))
   callback({ cancel: !allowed })
 })
 session.defaultSession.webRequest.onHeadersReceived((details, callback) => callback({ responseHeaders: {
@@ -259,6 +262,14 @@ registerIPC()
 Menu.setApplicationMenu(Menu.buildFromTemplate([
   { label: '素材工作台', submenu: [{ role: 'about', label: '关于素材工作台' }, { type: 'separator' }, { role: 'hide', label: '隐藏素材工作台' }, { role: 'quit', label: '退出素材工作台' }] },
   { label: '编辑', submenu: [{ role: 'undo', label: '撤销' }, { role: 'redo', label: '重做' }, { type: 'separator' }, { role: 'cut', label: '剪切' }, { role: 'copy', label: '复制' }, { role: 'paste', label: '粘贴' }, { role: 'selectAll', label: '全选' }] },
+  {
+    label: '视图',
+    submenu: [
+      { role: 'reload', label: '重新加载' },
+      { role: 'forceReload', label: '强制重新加载' },
+      ...(devOrigin ? [{ type: 'separator' as const }, { role: 'toggleDevTools' as const, label: '开发者工具' }] : []),
+    ],
+  },
   { label: '窗口', submenu: [{ role: 'minimize', label: '最小化' }, { role: 'zoom', label: '缩放' }, { role: 'togglefullscreen', label: '全屏' }] },
 ]))
 createWindow()

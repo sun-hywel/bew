@@ -36,10 +36,14 @@ export function mediaKey(raw: string): string | null {
 }
 
 export function contentSecurityPolicy(developmentOrigin?: string): string {
+  const devWs = developmentOrigin ? ` ws://${new URL(developmentOrigin).host}` : ''
   return [
-    "default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' workbench: data: blob:", "font-src 'self' data:",
-    `connect-src ${developmentOrigin ? "'self' workbench: data: blob:" : "'self' workbench: data: blob:"}`,
+    "default-src 'none'",
+    developmentOrigin ? "script-src 'self' 'unsafe-inline'" : "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' workbench: data: blob:",
+    "font-src 'self' data:",
+    `connect-src 'self' workbench: data: blob:${devWs}`,
     "worker-src 'self' blob:",
     "object-src 'none'", "frame-src 'none'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'",
   ].join('; ')
