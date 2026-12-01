@@ -10,7 +10,7 @@ import { Badge, Button, DropdownMenu, LayerCard, Table } from '@cloudflare/kumo'
 import type { PaneId } from '../../../shared/contracts'
 import { visibleAssets, type DemoAsset } from '../../../shared/demo'
 import { useWorkbench } from '../hooks/useWorkbench'
-import { ASSET_DRAG, canAcceptAssetDrop, getAssetDragSourcePane, parseAssetDrag, setAssetDragSourcePane } from '../lib/drag'
+import { ASSET_DRAG, attachAssetDragGhost, canAcceptAssetDrop, getAssetDragSourcePane, parseAssetDrag, setAssetDragSourcePane } from '../lib/drag'
 import { describeContextTitle } from '../lib/context-display'
 import { cn } from '../lib/utils'
 import { EmptyState } from './controls'
@@ -153,8 +153,11 @@ export function AssetView({ pane }: { pane: PaneId }) {
 
   function drag(event: DragEvent, id: string) {
     setAssetDragSourcePane(pane)
-    event.dataTransfer.setData(ASSET_DRAG, JSON.stringify(c.selected.includes(id) ? c.selected : [id]))
+    const ids = c.selected.includes(id) ? c.selected : [id]
+    event.dataTransfer.setData(ASSET_DRAG, JSON.stringify(ids))
     event.dataTransfer.effectAllowed = 'copy'
+    const current = w.content.assets.find(a => a.id === id)
+    attachAssetDragGhost(event, current?.name ?? '所选素材', ids.length, current?.thumbnail)
   }
 
   function dragEnd() {
