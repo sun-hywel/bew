@@ -6,7 +6,7 @@
  */
 import { useRef, useState } from 'react'
 import { ArrowRight, BookOpen, Box, ChevronRight, Layers2, Moon, Search, Sun, X } from 'lucide-react'
-import { Badge, Button, Dialog, Input } from '@cloudflare/kumo'
+import { Badge, Button, Dialog, InputGroup } from '@cloudflare/kumo'
 import { useWorkbench } from '../hooks/useWorkbench'
 import { cn } from '../lib/utils'
 import { EmptyState, IconButton } from './controls'
@@ -67,17 +67,29 @@ export function DesignSystem() {
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <aside className="hidden w-[220px] shrink-0 flex-col border-r border-kumo-line bg-kumo-elevated p-3 sm:flex" aria-label="设计系统目录">
-          <div className="mb-3 flex items-center gap-1.5 rounded-md border border-kumo-line bg-kumo-base px-2">
-            <Search size={13} className="shrink-0 text-kumo-subtle" />
-            <Input
-              size="xs"
-              className="border-0 bg-transparent px-0 shadow-none ring-0"
-              aria-label="搜索设计系统"
-              placeholder="搜索组件或规范…"
-              value={query}
-              onChange={event => setQuery(event.target.value)}
-            />
-            {query && <IconButton label="清除设计系统搜索" icon={X} size="xs" onClick={() => setQuery('')} />}
+          <div className="mb-3">
+            <InputGroup size="sm" className="w-full">
+              <InputGroup.Addon>
+                <Search size={13} />
+              </InputGroup.Addon>
+              <InputGroup.Input
+                aria-label="搜索设计系统"
+                placeholder="搜索组件或规范…"
+                value={query}
+                onChange={event => setQuery(event.target.value)}
+              />
+              {query && (
+                <InputGroup.Button
+                  variant="ghost"
+                  size="xs"
+                  tooltip="清除设计系统搜索"
+                  aria-label="清除设计系统搜索"
+                  onClick={() => setQuery('')}
+                >
+                  <X size={13} />
+                </InputGroup.Button>
+              )}
+            </InputGroup>
           </div>
 
           <nav className="min-h-0 flex-1 space-y-3 overflow-y-auto">

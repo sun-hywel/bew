@@ -6,7 +6,7 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Archive, ArrowLeft, Check, ChevronDown, Columns2, Grid2X2, ImagePlus, Inbox, Info, LayoutDashboard, List, MoreHorizontal, PanelLeftClose, Plus, Search, SlidersHorizontal, Trash2, X } from 'lucide-react'
-import { Button, DropdownMenu, Input, Tabs } from '@cloudflare/kumo'
+import { Button, DropdownMenu, InputGroup, Tabs } from '@cloudflare/kumo'
 import type { PaneId, ViewId } from '../../../shared/contracts'
 import { MIN_SPLIT_WIDTH, otherPane } from '../../../shared/workspace'
 import { useWorkbench } from '../hooks/useWorkbench'
@@ -268,62 +268,64 @@ function PaneSearch({ pane }: { pane: PaneId }) {
       <div
         id={`pane-search-${pane}`}
         className={cn(
-          'items-center gap-1.5 rounded-md border border-kumo-line bg-kumo-base px-2 focus-within:border-kumo-brand focus-within:ring-2 focus-within:ring-kumo-focus/30',
           open
-            ? 'fixed right-3 top-[92px] z-30 flex h-9 w-[min(320px,calc(100vw-24px))] shadow-lg @[640px]:static @[640px]:h-8 @[640px]:w-44 @[640px]:shadow-none'
-            : 'hidden @[640px]:flex @[640px]:h-8 @[640px]:w-44',
+            ? 'fixed right-3 top-[92px] z-30 flex w-[min(320px,calc(100vw-24px))] rounded-lg bg-kumo-base shadow-lg @[640px]:static @[640px]:w-44 @[640px]:bg-transparent @[640px]:shadow-none'
+            : 'hidden @[640px]:flex @[640px]:w-44',
         )}
       >
-        <Search size={14} className="shrink-0 text-kumo-subtle" />
-        <Input
-          ref={input}
-          size="xs"
-          className="h-7 w-full min-w-0 border-0 bg-transparent px-0 shadow-none ring-0 focus:ring-0 focus-visible:ring-0"
-          aria-label="搜索当前集合"
-          placeholder="搜索素材…"
-          value={draft}
-          onChange={event => {
-            setDraft(event.target.value)
-            if (!composing.current) w.filter(pane, { query: event.target.value })
-          }}
-          onCompositionStart={() => { composing.current = true; w.composition(true) }}
-          onCompositionEnd={event => {
-            composing.current = false
-            w.filter(pane, { query: event.currentTarget.value })
-            w.composition(false)
-          }}
-          onKeyDown={event => {
-            if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
-              event.preventDefault()
-              event.stopPropagation()
-              close()
-            }
-          }}
-        />
-        {draft && (
-          <IconButton
-            label="清除搜索"
-            icon={X}
-            size="xs"
-            onClick={() => {
-              setDraft('')
-              w.filter(pane, { query: '' })
-              input.current?.focus()
+        <InputGroup size="sm" className="w-full">
+          <InputGroup.Addon>
+            <Search size={14} />
+          </InputGroup.Addon>
+          <InputGroup.Input
+            ref={input}
+            aria-label="搜索当前集合"
+            placeholder="搜索素材…"
+            value={draft}
+            onChange={event => {
+              setDraft(event.target.value)
+              if (!composing.current) w.filter(pane, { query: event.target.value })
+            }}
+            onCompositionStart={() => { composing.current = true; w.composition(true) }}
+            onCompositionEnd={event => {
+              composing.current = false
+              w.filter(pane, { query: event.currentTarget.value })
+              w.composition(false)
+            }}
+            onKeyDown={event => {
+              if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+                event.preventDefault()
+                event.stopPropagation()
+                close()
+              }
             }}
           />
-        )}
-        <Button
-          type="button"
-          size="xs"
-          shape="square"
-          variant="ghost"
-          className="@[640px]:hidden"
-          aria-label="收起搜索"
-          title="收起搜索"
-          onClick={close}
-        >
-          <ChevronDown size={15} strokeWidth={1.6} />
-        </Button>
+          {draft && (
+            <InputGroup.Button
+              variant="ghost"
+              size="xs"
+              tooltip="清除搜索"
+              aria-label="清除搜索"
+              onClick={() => {
+                setDraft('')
+                w.filter(pane, { query: '' })
+                input.current?.focus()
+              }}
+            >
+              <X size={14} />
+            </InputGroup.Button>
+          )}
+          <InputGroup.Button
+            variant="ghost"
+            size="xs"
+            className="@[640px]:hidden"
+            tooltip="收起搜索"
+            aria-label="收起搜索"
+            onClick={close}
+          >
+            <ChevronDown size={15} strokeWidth={1.6} />
+          </InputGroup.Button>
+        </InputGroup>
       </div>
     </div>
   )

@@ -6,7 +6,7 @@
  */
 import { useRef, useState } from 'react'
 import { ArrowRight, Check, CheckCheck, CircleCheck, GripHorizontal, ImagePlus, Search, ShieldCheck, StickyNote, Type, X } from 'lucide-react'
-import { Badge, Button, Dialog, Input, Switch } from '@cloudflare/kumo'
+import { Badge, Button, Dialog, InputGroup, Switch } from '@cloudflare/kumo'
 import { Dialog as DialogPrimitive } from '@cloudflare/kumo/primitives'
 import type { PaneContext, PaneId } from '../../../shared/contracts'
 import { visibleAssets } from '../../../shared/demo'
@@ -300,18 +300,18 @@ function SearchPanel({ pane, scope }: { pane: PaneId; scope: PaneContext }) {
 
   return (
     <div className="flex min-h-0 flex-col gap-3">
-      <div className="flex items-center gap-2 rounded-md border border-kumo-line bg-kumo-base px-2.5 focus-within:border-kumo-brand focus-within:ring-2 focus-within:ring-kumo-focus/30">
-        <Search size={15} className="shrink-0 text-kumo-subtle" />
-        <Input
+      <InputGroup size="sm" className="w-full">
+        <InputGroup.Addon>
+          <Search size={15} />
+        </InputGroup.Addon>
+        <InputGroup.Input
           autoFocus
-          size="sm"
-          className="border-0 bg-transparent px-0 shadow-none ring-0 focus:ring-0"
           aria-label="搜索浮窗关键词"
           placeholder="名称、标签、文件夹…"
           value={query}
           onChange={event => setQuery(event.target.value)}
         />
-      </div>
+      </InputGroup>
       <div className="text-[11px] text-kumo-subtle">
         范围：{scope.module === 'inbox' ? '待整理' : scope.module === 'workbench' ? '当前画板引用' : '素材库'} · {pane === 'left' ? '左' : '右'}窗格 · {results.length} 项
       </div>

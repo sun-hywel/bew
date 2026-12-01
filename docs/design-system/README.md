@@ -1,13 +1,9 @@
 # 素材工作台设计系统
 
-Base UI 负责交互，shadcn base-nova 是源码起点；产品 token 决定 Vercel 风格的中性色、细边框和 4px 间距。设计系统服务 Mac 桌面素材浏览与编辑。
+界面层统一采用 **Cloudflare Kumo UI (`@cloudflare/kumo`) + Tailwind CSS v4**。Base UI 负责可访问交互原语，Kumo 提供语义设计变量与双主题（`light-dark()` + `data-mode`），Tailwind 负责布局与响应式栅格。
 
-- [基础规范](foundations.md)：颜色、字体、间距、圆角、键盘与动效。
-- [组件](components.md)：8 个已接入基础组件、变体及选择规则。
-- [组合模式](patterns.md)：单行资源工具栏、拖放分屏、分组导航、画布工具栏、搜索筛选与空状态。
+- [基础规范](foundations.md)：Kumo 语义色、字体层级、4px 间距、焦点与可访问性。
+- [组件](components.md)：项目中实际使用的 Kumo 基础组件、变体与选型规则。
+- [组合模式](patterns.md)：单行资源工具栏、拖放分屏、分组导航、搜索筛选与空状态。
 
-入口是应用导航底部「设计系统」：分类搜索、交互预览、代码片段、API、章节导航和双主题。展示结构参考 Kumo；实际能力以组件源码为准。完整用法与反例维护在 `src/renderer/src/components/design-system/catalog.ts`，此处保留选型规则，不复制一份属性表。
-
-一切界面颜色与基础组件必须来自设计系统。业务组件只引用语义 CSS 变量和 `components/ui/`；新控件先加入系统并同步示例。没有列入真实组件类型的变体不能使用。
-
-示例修改本页局部状态；主题切换保存正常工作空间设置。示例不导入真实素材，不修改画板内容。反例明确作为错误用法，不代表现有产品存在同样代码。
+入口为应用导航底部「设计系统」，支持分类搜索、交互预览、代码片段、API 表格与双主题预览。权威实现以 `@cloudflare/kumo` 与 `src/renderer/src/styles/app.css` 为准；业务组件不得硬编码色值或绕过 Kumo 原语重建已有基础控件。

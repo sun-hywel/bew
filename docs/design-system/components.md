@@ -1,51 +1,29 @@
 # 基础组件
 
-源目录：`src/renderer/src/components/ui/`。只有下列 8 个基础组件已接入；组合辅助组件 IconButton / PurposeMenu / EmptyState 来自 `components/controls.tsx`。详细代码、反例与 API 在应用内对应详情页。
+所有基础控件均直接从 `@cloudflare/kumo` 引入；跨页面复用的轻量业务组合位于 `src/renderer/src/components/controls.tsx`（`IconButton`、`EmptyState`）与 `navigation.tsx`（`NavSection`、`NavigationItem`）。仅通过组件公开 API（props / slots / 语义类）定制，不依赖内部 DOM 或私有类名。
 
 ## Button
 
-动作使用 Button，紧凑工具用 IconButton，状态说明用 Badge。variant 仅有 default（默认）/outline/secondary/ghost/destructive/link；size 仅有 default（默认）/xs/sm/lg/icon/icon-xs/icon-sm/icon-lg。
+行动按钮统一使用 Kumo `Button`（图标按钮使用 `IconButton` 或 `shape="square"`）：
+- `variant`：`primary`（主行动）/ `secondary`（次要与已选）/ `outline`（描边次行动）/ `ghost`（导航与工具）/ `destructive`（高风险删除）
+- `size`：`xs` / `sm` / `base` / `lg`
 
-```text
-主要行动 → default
-破坏性行动 → destructive
-次级行动 → outline
-已选或辅助行动 → secondary
-导航/工具 → ghost
-链接式行动 → link
-```
+## Input / InputGroup / InputArea
 
-一个视图的主要行动保持唯一，防止层级竞争。正确：`<Button variant="outline">加入画板</Button>`；错误：`variant="primary"`，该变体不存在。
+- 单行输入使用 `Input`（支持 `variant="error"` 与 `size`）。
+- 带前缀图标或后缀清除/操作按钮的搜索框与复合输入，统一使用 `InputGroup`（`InputGroup.Addon` / `InputGroup.Input` / `InputGroup.Button`），不手工洗掉 `Input` 边框再套 `div`。
+- 多行文本使用 `InputArea`。
 
-## Input / Textarea
+## Switch / Badge / Table / LayerCard / Empty
 
-名称和搜索使用 Input，多段说明和便签使用 Textarea；选项行动用菜单。沿用原生 value/onChange/disabled，不加外观 variant。正确：`<Input aria-label="搜索当前集合" />`；错误：只写 placeholder 代替标签。Textarea 保留多行编辑和原生撤销，业务层处理草稿提交/取消。
+- 布尔偏好开关使用 `Switch`。
+- 状态、计数与阶段标签使用 `Badge`。
+- 数据表格与素材列表使用 `Table`（`Table.Header` / `Table.Head` / `Table.Body` / `Table.Row` / `Table.Cell`）。
+- 卡片容器使用 `LayerCard`，空状态使用 `Empty`（经 `EmptyState` 轻封装）。
 
-## Badge
+## Tabs / DropdownMenu / Dialog / Tooltip
 
-用途/权利文字用 Badge，筛选动作使用 Button。variant 仅有 default（默认）/secondary/destructive/outline/ghost/link。
-
-```text
-用途 → secondary
-轻量元信息 → outline
-异常 → destructive
-其他层级 → default；ghost/link 仅已有明确需求时使用
-```
-
-正确：`<Badge variant="outline">未知权利</Badge>`；错误：未核实许可就写“已可商用”。“可用”是用途，不是版权许可。
-
-## Tabs
-
-同资源的网格/列表/白板切换使用 Tabs；全局模块使用导航。TabsList 的 variant 仅有 default（默认）/line；activateOnFocus 默认 true。方向键漫游并激活。正确：Trigger 与 Content 使用对应 value；错误：并列 Button 假造页签，遗漏键盘语义。
-
-## Dropdown Menu
-
-次级动作与小型用途筛选使用菜单，填写信息使用 Dialog。Content 默认 align=start；没有视觉 variant，Item 可指定 destructive。Trigger 用 render 组合 Button；错误：Trigger 内再嵌套 Button，形成嵌套按钮。禁用项可被读出但不能执行，Escape 关闭并返回发起点。
-
-## Dialog
-
-专注任务用模态 Dialog，搜索/插入浮窗用非模态，短行动使用菜单。modal 默认 true；没有视觉 variant。必须有 Root、Title、Description；正确用法见应用详情，错误：直接渲染无 Root/标题的 DialogContent。overlayClassName 仅用于嵌套遮罩层级，不创建第二套皮肤。
-
-## Tooltip
-
-补充说明用 Tooltip，必要信息放可见文本，操作项用菜单。没有视觉 variant；Provider 默认 delay=350ms，Content 默认 side=top、sideOffset=8。IconButton 自动组合 Tooltip 且保留 aria-label。错误：在提示里放按钮或输入；交互内容应使用菜单/对话框。
+- 视图切换使用 Kumo `Tabs`（支持 `activateOnFocus` 与 `TabsItem.render` 拖放组合）。
+- 下拉菜单使用 `DropdownMenu`（`DropdownMenu.Trigger` 用 `render` 组合 `Button`，不嵌套按钮）。
+- 模态弹窗使用 `Dialog.Root` + `Dialog`；非模态可拖动浮窗使用 `@cloudflare/kumo/primitives` 的 `Dialog` 原语配合 Kumo 语义表面。
+- 图标说明使用 `Tooltip` 与根级 `TooltipProvider`。

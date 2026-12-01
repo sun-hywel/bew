@@ -6,7 +6,7 @@
  */
 import { useRef, useState } from 'react'
 import { Check, Copy, Plus } from 'lucide-react'
-import { Button, Tabs } from '@cloudflare/kumo'
+import { Button, LayerCard, Table, Tabs } from '@cloudflare/kumo'
 import { componentDocs, patternDocs, type ComponentId } from './catalog'
 import { ComponentExample, PatternExample, type PatternId } from './examples'
 
@@ -120,28 +120,28 @@ export function ComponentPage({ id }: { id: ComponentId }) {
 
       <section id="ds-api" className="flex flex-col gap-3">
         <h3 className="text-sm font-semibold text-kumo-strong">API 参考</h3>
-        <div className="overflow-x-auto rounded-xl border border-kumo-line bg-kumo-base">
-          <table className="w-full border-collapse text-left text-xs">
-            <thead>
-              <tr className="border-b border-kumo-line bg-kumo-recessed/50 text-kumo-subtle">
-                <th className="px-3 py-2 font-medium">属性</th>
-                <th className="px-3 py-2 font-medium">类型</th>
-                <th className="px-3 py-2 font-medium">默认值</th>
-                <th className="px-3 py-2 font-medium">说明</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-kumo-hairline">
+        <LayerCard className="overflow-x-auto p-0">
+          <Table className="text-xs">
+            <Table.Header variant="compact">
+              <Table.Row>
+                <Table.Head>属性</Table.Head>
+                <Table.Head>类型</Table.Head>
+                <Table.Head>默认值</Table.Head>
+                <Table.Head>说明</Table.Head>
+              </Table.Row>
+            </Table.Header>
+            <Table.Body>
               {doc.api.map(([prop, type, def, desc]) => (
-                <tr key={prop}>
-                  <td className="px-3 py-2 font-mono font-medium text-kumo-strong">{prop}</td>
-                  <td className="px-3 py-2 font-mono text-kumo-subtle">{type}</td>
-                  <td className="px-3 py-2 font-mono text-kumo-subtle">{def}</td>
-                  <td className="px-3 py-2 text-kumo-default">{desc}</td>
-                </tr>
+                <Table.Row key={prop}>
+                  <Table.Cell className="font-mono font-medium text-kumo-strong">{prop}</Table.Cell>
+                  <Table.Cell className="font-mono text-kumo-subtle">{type}</Table.Cell>
+                  <Table.Cell className="font-mono text-kumo-subtle">{def}</Table.Cell>
+                  <Table.Cell className="text-kumo-default">{desc}</Table.Cell>
+                </Table.Row>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </Table.Body>
+          </Table>
+        </LayerCard>
       </section>
     </div>
   )

@@ -6,7 +6,7 @@
  */
 import { useLayoutEffect, useRef, useState, type MouseEvent, type DragEvent } from 'react'
 import { ArrowUpRight, Check, Image, ImagePlus, Info, Layers2, Plus, Scan, Search, Trash2 } from 'lucide-react'
-import { Badge, Button, DropdownMenu, LayerCard } from '@cloudflare/kumo'
+import { Badge, Button, DropdownMenu, LayerCard, Table } from '@cloudflare/kumo'
 import type { PaneId } from '../../../shared/contracts'
 import { visibleAssets, type DemoAsset } from '../../../shared/demo'
 import { useWorkbench } from '../hooks/useWorkbench'
@@ -344,47 +344,45 @@ export function AssetView({ pane }: { pane: PaneId }) {
             {emptyBody}
           </EmptyState>
         ) : c.view === 'list' ? (
-          <table className="w-full border-collapse text-left text-xs">
-            <thead>
-              <tr className="h-8 border-b border-kumo-line text-kumo-subtle">
-                {preferences.showSelectionCorner && <th className="w-9 font-medium" aria-label="选择" />}
-                <th className="font-medium">名称</th>
-                <th className="font-medium">用途</th>
-                <th className="hidden font-medium @[480px]:table-cell">尺寸</th>
-                <th className="font-medium">状态</th>
-                <th className="w-9 font-medium" aria-label="详情" />
-              </tr>
-            </thead>
-            <tbody>
+          <Table className="text-xs">
+            <Table.Header variant="compact">
+              <Table.Row>
+                {preferences.showSelectionCorner && <Table.Head className="w-9" aria-label="选择" />}
+                <Table.Head>名称</Table.Head>
+                <Table.Head>用途</Table.Head>
+                <Table.Head className="hidden @[480px]:table-cell">尺寸</Table.Head>
+                <Table.Head>状态</Table.Head>
+                <Table.Head className="w-9" aria-label="详情" />
+              </Table.Row>
+            </Table.Header>
+            <Table.Body>
               {assets.map(asset => {
                 const isSelected = c.selected.includes(asset.id)
                 return (
-                  <tr
+                  <Table.Row
                     key={asset.id}
+                    variant={isSelected ? 'selected' : 'default'}
                     data-asset-item
                     data-selected={isSelected}
-                    className={cn(
-                      'group/row h-14 border-b border-kumo-hairline text-kumo-subtle transition-colors hover:bg-kumo-tint/50',
-                      isSelected && 'bg-kumo-info-tint/60',
-                    )}
+                    className="group/row"
                   >
-                    {preferences.showSelectionCorner && <td className="pr-2">{selection(asset, true)}</td>}
-                    <td className="pr-3">{image(asset)}</td>
-                    <td className="whitespace-nowrap pr-3">
+                    {preferences.showSelectionCorner && <Table.Cell>{selection(asset, true)}</Table.Cell>}
+                    <Table.Cell>{image(asset)}</Table.Cell>
+                    <Table.Cell className="whitespace-nowrap">
                       {asset.purposes.length ? asset.purposes.map(p => p === 'reference' ? '参考' : '可用').join('、') : '未分类'}
-                    </td>
-                    <td className="hidden whitespace-nowrap pr-3 tabular-nums @[480px]:table-cell">
+                    </Table.Cell>
+                    <Table.Cell className="hidden whitespace-nowrap tabular-nums @[480px]:table-cell">
                       {asset.width} × {asset.height}
-                    </td>
-                    <td className="whitespace-nowrap pr-3">
+                    </Table.Cell>
+                    <Table.Cell className="whitespace-nowrap">
                       {c.module === 'workbench' ? `${instances(asset.id).length} 个实例` : asset.inbox ? '待整理' : '已整理'}
-                    </td>
-                    <td>{details(asset, true)}</td>
-                  </tr>
+                    </Table.Cell>
+                    <Table.Cell>{details(asset, true)}</Table.Cell>
+                  </Table.Row>
                 )
               })}
-            </tbody>
-          </table>
+            </Table.Body>
+          </Table>
         ) : (
           <div className="grid grid-cols-2 gap-x-4 gap-y-5 @[540px]:grid-cols-3 @[800px]:grid-cols-4 @[1100px]:grid-cols-5">
             {assets.map(asset => {

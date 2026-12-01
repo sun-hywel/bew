@@ -7,6 +7,16 @@
 import type { BoardSceneElement, LibraryAsset } from '../../../shared/contracts'
 import type { BoardItem } from '../../../shared/demo'
 
+function resolveKumoColor(variable: string): string {
+  if (typeof window === 'undefined') return 'currentColor'
+  const probe = document.createElement('span')
+  probe.style.color = `var(${variable})`
+  document.body.appendChild(probe)
+  const resolved = getComputedStyle(probe).color
+  probe.remove()
+  return resolved || 'currentColor'
+}
+
 function baseElement(overrides: Record<string, unknown>): BoardSceneElement {
   return {
     id: `item-${crypto.randomUUID()}`,
@@ -15,7 +25,7 @@ function baseElement(overrides: Record<string, unknown>): BoardSceneElement {
     width: 240,
     height: 160,
     angle: 0,
-    strokeColor: '#171717',
+    strokeColor: resolveKumoColor('--text-color-kumo-strong'),
     backgroundColor: 'transparent',
     fillStyle: 'solid',
     strokeWidth: 1,

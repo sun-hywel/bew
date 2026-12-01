@@ -227,7 +227,7 @@ function ExcalidrawBoard({ pane, boardId }: { pane: PaneId; boardId: string }) {
 
   const transferHover = w.assetTransfer?.targetKey === `canvas:${pane}`
   const canvasBg = typeof window !== 'undefined'
-    ? getComputedStyle(document.documentElement).getPropertyValue('--color-kumo-canvas').trim() || undefined
+    ? getComputedStyle(document.body).backgroundColor || undefined
     : undefined
   return (
     <div
@@ -262,7 +262,7 @@ function ExcalidrawBoard({ pane, boardId }: { pane: PaneId; boardId: string }) {
           appState: {
             scrollX: c.camera.x,
             scrollY: c.camera.y,
-            viewBackgroundColor: canvasBg ?? (w.workspace.theme === 'dark' ? '#171717' : '#fcfcfc'),
+            ...(canvasBg ? { viewBackgroundColor: canvasBg } : {}),
           },
         }}
         UIOptions={{

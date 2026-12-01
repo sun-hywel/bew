@@ -6,7 +6,7 @@
  */
 import { useState } from 'react'
 import { Archive, Columns2, Grid2X2, Inbox, Layers2, List, Minus, MousePointer2, Plus, Search, StickyNote, Trash2, X } from 'lucide-react'
-import { Badge, Button, Dialog, DropdownMenu, Input, InputArea, Tabs } from '@cloudflare/kumo'
+import { Badge, Button, Dialog, DropdownMenu, Input, InputArea, InputGroup, Tabs } from '@cloudflare/kumo'
 import { EmptyState, IconButton } from '../controls'
 import { NavSection, NavigationItem } from '../navigation'
 import type { ComponentId, patternDocs } from './catalog'
@@ -184,18 +184,22 @@ export function PatternExample({ id }: { id: PatternId }) {
       )
     case 'search-field':
       return (
-        <div className="flex w-full max-w-xs items-center gap-1.5 rounded-md border border-kumo-line bg-kumo-base px-2">
-          <Search size={14} className="text-kumo-subtle" />
-          <Input
-            size="xs"
-            className="border-0 bg-transparent px-0 shadow-none ring-0"
+        <InputGroup size="sm" className="w-full max-w-xs">
+          <InputGroup.Addon>
+            <Search size={14} />
+          </InputGroup.Addon>
+          <InputGroup.Input
             aria-label="示例搜索"
             placeholder="搜索素材…"
             value={query}
             onChange={e => setQuery(e.target.value)}
           />
-          {query && <IconButton label="清除" icon={X} size="xs" onClick={() => setQuery('')} />}
-        </div>
+          {query && (
+            <InputGroup.Button variant="ghost" size="xs" tooltip="清除" aria-label="清除" onClick={() => setQuery('')}>
+              <X size={13} />
+            </InputGroup.Button>
+          )}
+        </InputGroup>
       )
     case 'empty-state':
       return (
