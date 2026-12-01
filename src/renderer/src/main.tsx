@@ -2,7 +2,7 @@
  * [INPUT]: React、App 与设计系统/工作区样式。
  * [OUTPUT]: renderer 根节点与可见错误边界。
  * [POS]: UI 启动入口；意外异常显示恢复提示，不静默重置内容。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { Component, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'

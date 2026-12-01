@@ -2,7 +2,7 @@
  * [INPUT]: tokens.css 的实际 CSS 变量与浏览器计算样式。
  * [OUTPUT]: 颜色、排版、尺度、可访问性基础规范页面。
  * [POS]: 展示真实 token 值，不复制第二份色板或可变尺度。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { useEffect, useRef, useState } from 'react'
 import { Check, Command, Keyboard, MousePointer2 } from 'lucide-react'

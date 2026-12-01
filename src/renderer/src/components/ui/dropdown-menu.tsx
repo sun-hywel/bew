@@ -2,7 +2,7 @@
  * [INPUT]: Base UI Menu、产品 token 与 cn。
  * [OUTPUT]: 本产品需要的菜单 Root/Trigger/Positioner/Popup/Group/Label/Item/Separator。
  * [POS]: shadcn base-nova 菜单起点；定位、漫游、禁用与关闭由 Base UI 管理。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { Menu as MenuPrimitive } from '@base-ui/react/menu'
 import { cn } from '@/lib/utils'

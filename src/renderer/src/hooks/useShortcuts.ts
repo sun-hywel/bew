@@ -2,7 +2,7 @@
  * [INPUT]: 工作区业务命令与浏览器焦点/键盘状态。
  * [OUTPUT]: 内容域快捷键路由 hook，集合 Escape 退出选择。
  * [POS]: 全局键盘边界；输入、IME、按钮原生 Space、预览与其他辅助层先消费事件。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { useEffect, useRef } from 'react'
 import type { Workbench } from './useWorkbench'

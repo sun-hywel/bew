@@ -2,7 +2,7 @@
  * [INPUT]: 工作空间浏览选择偏好、共享默认值与 Button。
  * [OUTPUT]: InteractionSettings 的固定主体单击行为、悬停角标、修饰键与空白取消设置。
  * [POS]: 设置浮层的浏览交互区；偏好随桌面会话持久化，不作用于白板编辑。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { defaultInteraction, type InteractionPreferences } from '../../../shared/contracts'
 import { useWorkbench } from '../hooks/useWorkbench'

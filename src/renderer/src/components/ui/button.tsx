@@ -2,7 +2,7 @@
  * [INPUT]: Base UI Button、CVA 与产品 token。
  * [OUTPUT]: Button / buttonVariants，支持 render 组合及统一变体/尺寸。
  * [POS]: shadcn base-nova 源码起点，产品按钮的唯一实现。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { cva, type VariantProps } from 'class-variance-authority'

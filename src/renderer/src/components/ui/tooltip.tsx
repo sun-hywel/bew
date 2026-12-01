@@ -2,7 +2,7 @@
  * [INPUT]: Base UI Tooltip 与产品 token。
  * [OUTPUT]: Tooltip Provider/Root/Trigger/Popup 组合，render 复用已有按钮。
  * [POS]: shadcn base-nova 起点；位置计算和可访问提示由 Base UI 提供。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { Tooltip as TooltipPrimitive } from '@base-ui/react/tooltip'
 import { cn } from '@/lib/utils'

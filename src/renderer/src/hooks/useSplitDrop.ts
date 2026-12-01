@@ -1,16 +1,16 @@
 /**
- * [INPUT]: 窗格宽度、拖放 MIME/schema、区域尺寸与工作区导航命令。
- * [OUTPUT]: useSplitDrop 的左右吸附预览、窄窗反馈、取消及松手提交处理器。
+ * [INPUT]: 依赖 shared/contracts、shared/workspace 的 MIN_SPLIT_WIDTH 与 lib/drag 的 NAV_DRAG。
+ * [OUTPUT]: 提供 useSplitDrop 的左右吸附预览、窄窗反馈、取消及松手提交处理器。
  * [POS]: 仅维护拖动临时状态；离开、取消和中心松手不修改会话或内容。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { useEffect, useRef, useState, type DragEvent, type RefObject } from 'react'
 import { contextSchema, type PaneId } from '../../../shared/contracts'
-import { MIN_PANE_WIDTH, SPLITTER_WIDTH } from '../../../shared/workspace'
-import { NAV_DRAG } from '../components/Sidebar'
+import { MIN_SPLIT_WIDTH } from '../../../shared/workspace'
+import { NAV_DRAG } from '../lib/drag'
 import type { Workbench } from './useWorkbench'
 
-export const MIN_SPLIT_WIDTH = MIN_PANE_WIDTH * 2 + SPLITTER_WIDTH
+export { MIN_SPLIT_WIDTH }
 const empty = { label: '', side: null as PaneId | null, inside: false }
 export function useSplitDrop(region: RefObject<HTMLDivElement | null>, w: Workbench) {
   const [preview, setPreview] = useState(empty)

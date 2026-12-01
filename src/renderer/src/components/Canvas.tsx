@@ -1,19 +1,19 @@
 /**
- * [INPUT]: 共享板实例、独立相机、编辑草稿与资源域历史。
- * [OUTPUT]: Canvas 的有限演示编辑、拖放、平移/缩放与键盘替代。
- * [POS]: 阶段 1 交互验证画布，未接生产白板引擎或素材持久层。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [INPUT]: 依赖 useWorkbench、lib/drag、shared/contracts 与设计系统控件。
+ * [OUTPUT]: 提供 Canvas 演示白板：平移/缩放、对象移动、跨栏拖放、便签/文字内联编辑与撤销重做。
+ * [POS]: 演示交互验证画布，未接生产白板引擎。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Hand, Maximize, Minus, MousePointer2, Plus, Redo2, StickyNote, Trash2, Type, Undo2 } from 'lucide-react'
 import { contextSchema, type PaneId } from '../../../shared/contracts'
 import type { BoardItem } from '../../../shared/demo'
 import { useWorkbench } from '../hooks/useWorkbench'
+import { ASSET_DRAG, parseAssetDrag } from '../lib/drag'
 import { IconButton } from './controls'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
 import { Textarea } from './ui/textarea'
-import { ASSET_DRAG } from './Sidebar'
 
 type Gesture = { kind: 'move' | 'pan'; pointer: number; startX: number; startY: number; dx: number; dy: number; items: string[]; assetIds: string[]; outside: boolean }
 
@@ -154,14 +154,10 @@ export function Canvas({ pane }: { pane: PaneId }) {
   }
   function drop(event: React.DragEvent) {
     event.preventDefault(); setDropOver(false)
-    try {
-      const raw = event.dataTransfer.getData(ASSET_DRAG)
-      if (raw.length > 16_000) throw new Error('size')
-      const ids: unknown = JSON.parse(raw)
-      if (!Array.isArray(ids) || !ids.length || ids.length > 128 || ids.some(id => typeof id !== 'string')) throw new Error('ids')
-      const rect = surface.current!.getBoundingClientRect()
-      w.addToBoard(pane, board!.id, ids, { x: (event.clientX - rect.left - c.camera.x) / c.camera.zoom, y: (event.clientY - rect.top - c.camera.y) / c.camera.zoom })
-    } catch { w.setNotice('未识别的素材引用；未修改画板') }
+    const ids = parseAssetDrag(event)
+    if (!ids || !board) { w.setNotice('未识别的素材引用；未修改画板'); return }
+    const rect = surface.current!.getBoundingClientRect()
+    w.addToBoard(pane, board.id, ids, { x: (event.clientX - rect.left - c.camera.x) / c.camera.zoom, y: (event.clientY - rect.top - c.camera.y) / c.camera.zoom })
   }
   const camera = { ...c.camera, x: c.camera.x + (gesture?.kind === 'pan' ? gesture.dx : 0), y: c.camera.y + (gesture?.kind === 'pan' ? gesture.dy : 0) }
   const transferHover = w.assetTransfer?.targetKey === `canvas:${pane}`

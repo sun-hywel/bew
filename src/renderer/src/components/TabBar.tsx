@@ -1,43 +1,37 @@
 /**
- * [INPUT]: 工作区标签列表、切换/新建/关闭动作、共享演示画板/文件夹与导航拖放载荷。
- * [OUTPUT]: Linear 风格顶部标签栏（图标、标题、分栏标记、关闭按钮、新建标签与拖入新开标签）。
- * [POS]: 顶部标题栏右侧的工作区标签条；不改变底层数据契约。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [INPUT]: 依赖 useWorkbench、lib/drag、lib/context-display 与 shared/contracts。
+ * [OUTPUT]: 提供 TabBar 顶部工作区标签栏（图标、标题、分栏标记、关闭按钮、新建标签与拖入新开标签）。
+ * [POS]: 顶部标题栏右侧的工作区标签条；不改变底层持久化数据契约。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { useRef, useState } from 'react'
-import { Columns2, Folder, FolderCog, Hash, Inbox, Layers2, LayoutDashboard, LayoutGrid, Plus, X, type LucideIcon } from 'lucide-react'
-import { contextSchema, type PaneContext } from '../../../shared/contracts'
-import { folders, type DemoContent } from '../../../shared/demo'
+import { Columns2, Folder, FolderCog, Hash, Inbox, Layers2, LayoutDashboard, LayoutGrid, Plus, Trash2, X, type LucideIcon } from 'lucide-react'
+import { contextSchema, type LibraryFolder, type PaneContext } from '../../../shared/contracts'
+import type { DemoContent } from '../../../shared/demo'
 import { useWorkbench, type WorkspaceTab } from '../hooks/useWorkbench'
+import { NAV_DRAG } from '../lib/drag'
+import { describeContextTitle } from '../lib/context-display'
 import { IconButton } from './controls'
-import { NAV_DRAG } from './Sidebar'
 
-function describeContext(context: PaneContext, boards: DemoContent['boards']): { title: string; icon: LucideIcon } {
-  if (context.module === 'workbench') {
-    if (context.resourceId) {
-      return { title: boards.find(board => board.id === context.resourceId)?.name ?? '画板', icon: Layers2 }
-    }
-    return { title: '工作台', icon: LayoutDashboard }
-  }
-  if (context.module === 'inbox') return { title: '待整理', icon: Inbox }
-  if (context.resourceId) {
-    return { title: folders.find(folder => folder.id === context.resourceId)?.name ?? '文件夹', icon: Folder }
-  }
-  if (context.query.startsWith('#')) {
-    return { title: `标签 · ${context.query.slice(1)}`, icon: Hash }
-  }
-  if (context.purpose !== 'all') {
-    const labels = { reference: '参考素材', usable: '可用素材', unclassified: '未分类用途' } as const
-    return { title: labels[context.purpose], icon: FolderCog }
-  }
-  return { title: '全部素材', icon: LayoutGrid }
+function contextIcon(context: PaneContext): LucideIcon {
+  if (context.module === 'workbench') return context.resourceId ? Layers2 : LayoutDashboard
+  if (context.module === 'inbox') return Inbox
+  if (context.module === 'trash') return Trash2
+  if (context.resourceId) return Folder
+  if (context.query.startsWith('#')) return Hash
+  if (context.purpose !== 'all') return FolderCog
+  return LayoutGrid
 }
 
-function describeTab(tab: WorkspaceTab, boards: DemoContent['boards']) {
-  const active = describeContext(tab.panes[tab.activePane].current, boards)
+function describeContext(context: PaneContext, boards: DemoContent['boards'], folderList: LibraryFolder[]): { title: string; icon: LucideIcon } {
+  return { title: describeContextTitle(context, boards, folderList), icon: contextIcon(context) }
+}
+
+function describeTab(tab: WorkspaceTab, boards: DemoContent['boards'], folderList: LibraryFolder[]) {
+  const active = describeContext(tab.panes[tab.activePane].current, boards, folderList)
   if (!tab.split) return { ...active, tooltip: active.title }
-  const left = describeContext(tab.panes.left.current, boards)
-  const right = describeContext(tab.panes.right.current, boards)
+  const left = describeContext(tab.panes.left.current, boards, folderList)
+  const right = describeContext(tab.panes.right.current, boards, folderList)
   return { ...active, tooltip: `${left.title} | ${right.title}` }
 }
 
@@ -95,7 +89,7 @@ export function TabBar() {
       <div className="tab-strip" role="tablist" aria-label="工作区标签页">
         {w.tabs.map((tab, index) => {
           const isActive = tab.id === w.activeTabId
-          const { title, icon: Icon, tooltip } = describeTab(tab, w.content.boards)
+          const { title, icon: Icon, tooltip } = describeTab(tab, w.content.boards, w.content.folders)
           return (
             <div
               key={tab.id}

@@ -2,7 +2,7 @@
  * [INPUT]: 真实组件目录、基础规范、示例文档与工作空间主题。
  * [OUTPUT]: 可搜索、分类导航、预览/代码/API 的设计系统浏览器。
  * [POS]: 应用内开发文档；参考 Kumo 展示结构，复用本产品组件与 token。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { useRef, useState } from 'react'
 import { ArrowRight, BookOpen, Box, ChevronRight, Layers2, Moon, Search, Sun, X } from 'lucide-react'

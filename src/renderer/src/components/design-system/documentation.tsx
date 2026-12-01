@@ -2,7 +2,7 @@
  * [INPUT]: 真实目录契约、示例沙盒、ui 页签与按钮。
  * [OUTPUT]: 示例预览/代码框、属性表、组件与组合模式文档。
  * [POS]: 文档的通用阅读结构；复制失败时提供原生选中回退。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { useRef, useState, type ReactNode } from 'react'
 import { Check, Code2, Copy, Eye, Plus, Search } from 'lucide-react'

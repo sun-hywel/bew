@@ -2,7 +2,7 @@
  * [INPUT]: ui/ 基础组件、controls/navigation/PaneToolbarFrame/SplitDropPreview 组合与 Lucide 图标。
  * [OUTPUT]: ComponentExample / PatternExample 的真实交互样例。
  * [POS]: 设计系统示例沙盒；只维护本地演示状态，不写素材或板。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { useState } from 'react'
 import { Check, CheckCheck, ChevronDown, Folder, Grid2X2, Inbox, Hand, List, LoaderCircle, Minus, MousePointer2, Plus, Search, X } from 'lucide-react'

@@ -2,7 +2,7 @@
  * [INPUT]: 设计系统 Button、Lucide 与调用方的选中/折叠/计数状态。
  * [OUTPUT]: NavSection 分组与 NavigationItem 导航行。
  * [POS]: Sidebar 与设计系统示例共用的导航组合；不持有业务路由或数据。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { Children, useState, type DragEventHandler, type MouseEventHandler, type ReactNode } from 'react'
 import { ChevronDown, type LucideIcon } from 'lucide-react'

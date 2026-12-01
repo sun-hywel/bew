@@ -2,7 +2,7 @@
  * [INPUT]: Base UI Tabs、CVA 与产品 token。
  * [OUTPUT]: Tabs/List/Tab/Panel 组合与产品视图切换样式。
  * [POS]: shadcn base-nova 页签起点；键盘漫游由 Base UI 实现。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { Tabs as TabsPrimitive } from '@base-ui/react/tabs'
 import { cva, type VariantProps } from 'class-variance-authority'

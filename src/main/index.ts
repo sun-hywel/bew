@@ -1,17 +1,31 @@
 /**
- * [INPUT]: Electron 受控系统能力、security 策略、SessionStore 与共享 IPC 契约。
- * [OUTPUT]: 安全桌面窗口、固定 IPC、只读应用资源协议与工作空间设置保存。
- * [POS]: main 生命周期入口；preload 是唯一 renderer 能力桥。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [INPUT]: 依赖 Electron 主进程能力、security 策略、SessionStore、AssetStore、image-meta 与 shared/contracts。
+ * [OUTPUT]: 启动安全桌面窗口、workbench://app 与 workbench://media 协议及 12 个受限 IPC 通道。
+ * [POS]: main 进程生命周期入口；preload 是唯一向 renderer 暴露能力的桥接层。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
-import { app, BrowserWindow, ipcMain, Menu, protocol, session } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, protocol, session } from 'electron'
 import { readdir, realpath, open } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { channels, failure, workspaceSchema, type Result } from '../shared/contracts'
-import { contentSecurityPolicy, isTrustedDocument, resourceKey } from './security'
+import type { ZodType } from 'zod'
+import {
+  batchAssetsSchema,
+  channels,
+  failure,
+  folderNameSchema,
+  importOptionsSchema,
+  renameFolderSchema,
+  safeIdSchema,
+  updateAssetSchema,
+  workspaceSchema,
+  type Result,
+} from '../shared/contracts'
+import { contentSecurityPolicy, isTrustedDocument, mediaKey, resourceKey } from './security'
 import { SessionStore } from './session-store'
+import { AssetStore } from './asset-store'
+import { SUPPORTED_IMAGE_EXTENSIONS } from './image-meta'
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'workbench', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }])
 app.setName('素材工作台')
@@ -19,6 +33,26 @@ const directory = fileURLToPath(new URL('.', import.meta.url))
 const testProfile = !app.isPackaged && process.env.WORKBENCH_TEST_PROFILE
 app.setPath('userData', testProfile || join(app.getPath('appData'), '素材工作台'))
 const store = new SessionStore(app.getPath('userData'))
+const assetStore = new AssetStore(join(app.getPath('userData'), 'library'), {
+  inspect(buffer) {
+    const img = nativeImage.createFromBuffer(buffer)
+    if (img.isEmpty()) return null
+    const size = img.getSize()
+    return size.width > 0 && size.height > 0 ? size : null
+  },
+  thumbnail(buffer, maxEdge) {
+    const img = nativeImage.createFromBuffer(buffer)
+    if (img.isEmpty()) return null
+    const { width, height } = img.getSize()
+    if (width <= 0 || height <= 0) return null
+    const resized = width > maxEdge || height > maxEdge
+      ? (width >= height ? img.resize({ width: maxEdge }) : img.resize({ height: maxEdge }))
+      : img
+    return resized.toJPEG(82)
+  },
+})
+let libraryReady: Promise<Result<unknown>> | null = null
+const ensureLibrary = () => (libraryReady ??= assetStore.init())
 let window: BrowserWindow | null = null
 let quitReady = false
 const devUrl = !app.isPackaged ? process.env.ELECTRON_RENDERER_URL : undefined
@@ -36,21 +70,78 @@ async function resources(root: string, prefix = ''): Promise<Map<string, string>
   return files
 }
 
-async function registerResources(): Promise<void> {
-  const files = await resources(join(directory, '../renderer'))
-  protocol.handle('workbench', async request => {
-    const key = resourceKey(request.url, new Set(files.keys()))
-    if (!key) return new Response('资源不可用', { status: 403 })
+/* ========================================================================== *
+ *  受控协议与静态文件响应
+ * ========================================================================== */
+
+const MIME_TYPES: Record<string, string> = {
+  html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8',
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif',
+  avif: 'image/avif', bmp: 'image/bmp', svg: 'image/svg+xml', woff2: 'font/woff2',
+}
+
+async function serveLocalFile(
+  filePath: string,
+  ext: string,
+  extraHeaders: Record<string, string>,
+  errorPrefix: string,
+): Promise<Response> {
+  try {
+    const handle = await open(filePath, constants.O_RDONLY | constants.O_NOFOLLOW)
     try {
-      const handle = await open(files.get(key)!, constants.O_RDONLY | constants.O_NOFOLLOW)
-      try {
-        if (!(await handle.stat()).isFile()) return new Response('资源不可用', { status: 403 })
-        const bytes = new Uint8Array(await handle.readFile())
-        const types: Record<string, string> = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', jpg: 'image/jpeg', png: 'image/png', svg: 'image/svg+xml', woff2: 'font/woff2' }
-        return new Response(bytes, { headers: { 'Content-Type': types[key.split('.').at(-1)!] ?? 'application/octet-stream', 'Content-Security-Policy': contentSecurityPolicy(), 'X-Content-Type-Options': 'nosniff' } })
-      } finally { await handle.close() }
-    } catch { return new Response('资源读取失败', { status: 404 }) }
+      if (!(await handle.stat()).isFile()) return new Response(`${errorPrefix}不可用`, { status: 403 })
+      const bytes = new Uint8Array(await handle.readFile())
+      return new Response(bytes, {
+        headers: {
+          'Content-Type': MIME_TYPES[ext] ?? 'application/octet-stream',
+          'X-Content-Type-Options': 'nosniff',
+          ...extraHeaders,
+        },
+      })
+    } finally {
+      await handle.close()
+    }
+  } catch {
+    return new Response(`${errorPrefix}读取失败`, { status: 404 })
+  }
+}
+
+async function registerResources(): Promise<void> {
+  const files = devUrl ? new Map<string, string>() : await resources(join(directory, '../renderer'))
+  const allowedKeys = new Set(files.keys())
+  protocol.handle('workbench', async request => {
+    const media = mediaKey(request.url)
+    if (media) {
+      await ensureLibrary()
+      const target = await assetStore.ensureMediaFile(media)
+      if (!target) return new Response('素材不可用', { status: 404 })
+      const ext = media.split('.').at(-1)!.toLowerCase()
+      return serveLocalFile(target, ext, { 'Cache-Control': 'private, max-age=31536000, immutable' }, '素材')
+    }
+    if (devUrl) return new Response('资源不可用', { status: 403 })
+    const key = resourceKey(request.url, allowedKeys)
+    if (!key) return new Response('资源不可用', { status: 403 })
+    const ext = key.split('.').at(-1)!
+    return serveLocalFile(files.get(key)!, ext, { 'Content-Security-Policy': contentSecurityPolicy() }, '资源')
   })
+}
+
+/* ========================================================================== *
+ *  受限 IPC 注册
+ * ========================================================================== */
+
+function withLibraryInput<T>(
+  schema: ZodType<T>,
+  invalidMessage: string,
+  run: (data: T) => Result<unknown> | Promise<Result<unknown>>,
+): (args: unknown[]) => Promise<Result<unknown>> {
+  return async args => {
+    if (args.length !== 1) return failure('INVALID_ARGUMENT', invalidMessage)
+    const parsed = schema.safeParse(args[0])
+    if (!parsed.success) return failure('INVALID_ARGUMENT', invalidMessage)
+    const init = await ensureLibrary()
+    return init.ok ? run(parsed.data) : init
+  }
 }
 
 function registerIPC(): void {
@@ -64,6 +155,55 @@ function registerIPC(): void {
       if (args.length !== 1) return failure('INVALID_ARGUMENT', '保存参数无效。')
       const result = workspaceSchema.safeParse(args[0])
       return result.success ? store.save(result.data) : failure('INVALID_ARGUMENT', '工作空间参数无效。')
+    }],
+    [channels.readLibrary, async args => {
+      if (args.length) return failure('INVALID_ARGUMENT', '读取素材库不接受参数。')
+      const init = await ensureLibrary()
+      return init.ok ? { ok: true, value: assetStore.readSnapshot() } : init
+    }],
+    [channels.importAssets, async args => {
+      if (args.length > 1) return failure('INVALID_ARGUMENT', '导入参数无效。')
+      const parsed = importOptionsSchema.safeParse(args[0] ?? {})
+      if (!parsed.success) return failure('INVALID_ARGUMENT', '导入参数无效。')
+      const init = await ensureLibrary()
+      if (!init.ok) return init
+      if (!window) return failure('READ_FAILED', '窗口不可用。')
+      const picked = await dialog.showOpenDialog(window, {
+        title: '导入图片素材',
+        properties: ['openFile', 'multiSelections'],
+        filters: [{ name: '图片', extensions: SUPPORTED_IMAGE_EXTENSIONS }],
+      })
+      if (picked.canceled || !picked.filePaths.length) return { ok: true, value: null }
+      return assetStore.importFiles(picked.filePaths, parsed.data)
+    }],
+    [channels.updateAsset, withLibraryInput(updateAssetSchema, '素材更新参数无效。', data => assetStore.updateAsset(data))],
+    [channels.batchAssets, withLibraryInput(batchAssetsSchema, '批量整理参数无效。', data => assetStore.batchAssets(data))],
+    [channels.createFolder, withLibraryInput(folderNameSchema, '文件夹名称无效。', name => assetStore.createFolder(name))],
+    [channels.renameFolder, withLibraryInput(renameFolderSchema, '重命名参数无效。', data => assetStore.renameFolder(data.id, data.name))],
+    [channels.deleteFolder, withLibraryInput(safeIdSchema, '文件夹标识无效。', id => assetStore.deleteFolder(id))],
+    [channels.backupLibrary, async args => {
+      if (args.length) return failure('INVALID_ARGUMENT', '备份不接受参数。')
+      const init = await ensureLibrary()
+      if (!init.ok) return init
+      if (!window) return failure('WRITE_FAILED', '窗口不可用。')
+      const picked = await dialog.showOpenDialog(window, {
+        title: '选择备份存放目录',
+        properties: ['openDirectory', 'createDirectory'],
+      })
+      if (picked.canceled || !picked.filePaths[0]) return { ok: true, value: null }
+      return assetStore.createBackup(picked.filePaths[0])
+    }],
+    [channels.restoreLibrary, async args => {
+      if (args.length) return failure('INVALID_ARGUMENT', '恢复不接受参数。')
+      if (!window) return failure('READ_FAILED', '窗口不可用。')
+      const picked = await dialog.showOpenDialog(window, {
+        title: '选择要恢复的备份目录',
+        properties: ['openDirectory'],
+      })
+      if (picked.canceled || !picked.filePaths[0]) return { ok: true, value: null }
+      const restored = await assetStore.restoreBackup(picked.filePaths[0])
+      if (restored.ok) libraryReady = Promise.resolve(restored)
+      return restored
     }],
   ]
   for (const [channel, handler] of handlers) ipcMain.handle(channel, async (event, ...args: unknown[]) => {
@@ -88,13 +228,13 @@ function createWindow(): void {
 }
 
 void app.whenReady().then(async () => {
-if (!devUrl) await registerResources()
+await registerResources()
 session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
 session.defaultSession.setPermissionCheckHandler(() => false)
 session.defaultSession.on('will-download', event => event.preventDefault())
 session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
   const url = new URL(details.url)
-  const allowed = url.protocol === 'workbench:' && url.hostname === 'app' || Boolean(devOrigin && url.origin === devOrigin)
+  const allowed = url.protocol === 'workbench:' && (url.hostname === 'app' || url.hostname === 'media') || Boolean(devOrigin && url.origin === devOrigin)
   callback({ cancel: !allowed })
 })
 session.defaultSession.webRequest.onHeadersReceived((details, callback) => callback({ responseHeaders: {
@@ -112,7 +252,7 @@ app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(
 app.on('before-quit', event => {
   if (quitReady) return
   event.preventDefault()
-  void store.flush().finally(() => { quitReady = true; app.quit() })
+  void store.flush().finally(() => { assetStore.close(); quitReady = true; app.quit() })
 })
 
 }).catch(error => { console.error('桌面初始化失败', error); app.exit(1) })

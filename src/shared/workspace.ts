@@ -1,14 +1,15 @@
 /**
- * [INPUT]: contracts 的窗格与工作空间类型。
- * [OUTPUT]: 含浏览选择默认偏好的初始会话、资源导航、视图切换、分栏与宽度约束纯函数。
- * [POS]: 工作区状态单一转移入口；不修改 asset 或板内容。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [INPUT]: 依赖 shared/contracts 的窗格与工作空间类型及 defaultInteraction。
+ * [OUTPUT]: 提供 MIN_PANE_WIDTH、SPLITTER_WIDTH、MIN_SPLIT_WIDTH 及会话初始化、导航、视图切换、分栏与宽度约束纯函数。
+ * [POS]: 工作区会话状态唯一转移入口；不修改素材或画板内容。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import type { ModuleId, PaneContext, PaneId, ViewId, Workspace } from './contracts'
 import { defaultInteraction } from './contracts'
 
 export const MIN_PANE_WIDTH = 320
 export const SPLITTER_WIDTH = 8
+export const MIN_SPLIT_WIDTH = MIN_PANE_WIDTH * 2 + SPLITTER_WIDTH
 export const otherPane = (id: PaneId): PaneId => id === 'left' ? 'right' : 'left'
 export const contextKey = (c: Pick<PaneContext, 'module' | 'resourceId'>) => `${c.module}:${c.resourceId ?? 'home'}`
 
@@ -45,11 +46,11 @@ export function changeView(w: Workspace, id: PaneId, view: ViewId, selected: str
 
 export function toggleSplit(w: Workspace, availableWidth: number): Workspace {
   if (w.split) return { ...w, split: false }
-  return availableWidth >= MIN_PANE_WIDTH * 2 + SPLITTER_WIDTH ? { ...w, split: true } : w
+  return availableWidth >= MIN_SPLIT_WIDTH ? { ...w, split: true } : w
 }
 
 export function constrainWidth(w: Workspace, width: number): Workspace {
-  if (width < MIN_PANE_WIDTH * 2 + SPLITTER_WIDTH) return w.split ? { ...w, split: false } : w
+  if (width < MIN_SPLIT_WIDTH) return w.split ? { ...w, split: false } : w
   const min = Math.max(0.25, MIN_PANE_WIDTH / (width - SPLITTER_WIDTH))
   const ratio = Math.min(1 - min, Math.max(min, w.ratio))
   return ratio === w.ratio ? w : { ...w, ratio }

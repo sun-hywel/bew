@@ -2,7 +2,7 @@
  * [INPUT]: shadcn Button / Tooltip、Lucide 与 cn。
  * [OUTPUT]: IconButton 与 EmptyState。
  * [POS]: 业务组件的公共界面组合；基础控件仍来自 ui。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import type { ComponentProps, ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'

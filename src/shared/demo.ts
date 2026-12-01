@@ -1,32 +1,25 @@
 /**
- * [INPUT]: 固定离线演示资源；不读取用户素材。
- * [OUTPUT]: 演示素材、板与实例类型、种子函数及支持 #标签 精确筛选的集合查询。
- * [POS]: renderer 的会话内容；未来 AssetStore 不应复用此演示 schema。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [INPUT]: 依赖 shared/contracts 的 LibraryAsset、LibraryFolder、Purpose、PaneContext 类型。
+ * [OUTPUT]: 提供演示种子（seedBoards、seedContent）、画板类型与支持 #标签 精确筛选的 visibleAssets 查询。
+ * [POS]: 渲染层内存演示数据与通用素材过滤函数；桌面持久化素材复用同一可见性查询。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
-export type Purpose = 'reference' | 'usable'
-export type DemoAsset = { id: string; name: string; image: string; width: number; height: number; purposes: Purpose[]; tags: string[]; folders: string[]; inbox: boolean; source: string; rights: 'unknown' }
+import type { LibraryAsset, LibraryFolder, Purpose } from './contracts'
+
+export type { Purpose }
+export type DemoAsset = LibraryAsset
 export type BoardItem = { id: string; type: 'image' | 'note' | 'text'; assetId?: string; text?: string; x: number; y: number; width: number; height: number }
 export type DemoBoard = { id: string; name: string; description: string; items: BoardItem[] }
-export type DemoContent = { assets: DemoAsset[]; boards: DemoBoard[] }
-export const folders = [ { id: 'demo-folder-web', name: '个人网站', count: 5 }, { id: 'demo-folder-space', name: '空间与构图', count: 5 }, { id: 'demo-folder-material', name: '材质与色彩', count: 4 } ]
+export type DemoContent = { assets: LibraryAsset[]; folders: LibraryFolder[]; boards: DemoBoard[] }
+const SEED_TIME = '2026-11-18T00:00:00.000Z'
+export const folders: LibraryFolder[] = [
+  { id: 'demo-folder-web', name: '个人网站', createdAt: SEED_TIME, updatedAt: SEED_TIME },
+  { id: 'demo-folder-space', name: '空间与构图', createdAt: SEED_TIME, updatedAt: SEED_TIME },
+  { id: 'demo-folder-material', name: '材质与色彩', createdAt: SEED_TIME, updatedAt: SEED_TIME },
+]
 
-export function seedContent(): DemoContent {
-  const entries = [
-    ['arch', '折叠的立面', '建筑 / 留白', 1100, 733], ['forest', '林间的路', '氛围 / 光线', 1100, 732],
-    ['pen', '手写与笔尖', '字体 / 书写', 1100, 825], ['ceramic', '陶瓷静物', '材质 / 安静', 1100, 733],
-    ['books', '环形书墙', '构图 / 节奏', 1100, 734], ['lamp', '灯与墙面', '色彩 / 留白', 1100, 736],
-    ['plant', '植物与阴影', '静物 / 光线', 1100, 733], ['towers', '玻璃塔楼', '建筑 / 对比', 1100, 733],
-    ['canyon', '岩层之间', '肌理 / 色彩', 1100, 733], ['desk', '工作的一角', '工作空间 / 秩序', 1100, 733],
-    ['blueprint', '纸上空间', '手绘 / 空间', 1100, 733],
-  ] as const
-  const assets: DemoAsset[] = entries.map(([key, name, tags, width, height], index) => ({
-    id: `demo-asset-${key}`, name, image: `demo/${key}.jpg`, width, height,
-    purposes: index % 4 === 0 ? ['reference', 'usable'] : index % 3 === 0 ? [] : ['reference'],
-    tags: tags.split(' / '), folders: [folders[index % folders.length]!.id], inbox: index >= 7,
-    source: '原型内嵌摄影 · Unsplash', rights: 'unknown',
-  }))
-  return { assets, boards: [
+export function seedBoards(): DemoBoard[] {
+  return [
     { id: 'demo-board-website', name: '个人网站 · 视觉探索', description: '收集一点安静的秩序，给下一次设计留一条线索。', items: [
       { id: 'demo-item-arch', type: 'image', assetId: 'demo-asset-arch', x: 28, y: 40, width: 310, height: 207 },
       { id: 'demo-item-lamp', type: 'image', assetId: 'demo-asset-lamp', x: 370, y: 40, width: 250, height: 167 },
@@ -38,20 +31,45 @@ export function seedContent(): DemoContent {
       { id: 'demo-item-paper-pen', type: 'image', assetId: 'demo-asset-pen', x: 40, y: 40, width: 320, height: 240 },
       { id: 'demo-item-paper-note', type: 'note', text: '不急着分类，\n先留下让我停住的东西。', x: 400, y: 40, width: 240, height: 160 },
     ] },
-  ] }
+  ]
 }
 
-export function visibleAssets(content: DemoContent, context: import('./contracts').PaneContext): DemoAsset[] {
+export function seedContent(): DemoContent {
+  const entries = [
+    ['arch', '折叠的立面', '建筑 / 留白', 1100, 733], ['forest', '林间的路', '氛围 / 光线', 1100, 732],
+    ['pen', '手写与笔尖', '字体 / 书写', 1100, 825], ['ceramic', '陶瓷静物', '材质 / 安静', 1100, 733],
+    ['books', '环形书墙', '构图 / 节奏', 1100, 734], ['lamp', '灯与墙面', '色彩 / 留白', 1100, 736],
+    ['plant', '植物与阴影', '静物 / 光线', 1100, 733], ['towers', '玻璃塔楼', '建筑 / 对比', 1100, 733],
+    ['canyon', '岩层之间', '肌理 / 色彩', 1100, 733], ['desk', '工作的一角', '工作空间 / 秩序', 1100, 733],
+    ['blueprint', '纸上空间', '手绘 / 空间', 1100, 733],
+  ] as const
+  const assets: LibraryAsset[] = entries.map(([key, name, tags, width, height], index) => ({
+    id: `demo-asset-${key}`, name, image: `demo/${key}.jpg`, thumbnail: `demo/${key}.jpg`, format: 'JPEG', byteSize: 180_000, width, height,
+    purposes: index % 4 === 0 ? ['reference', 'usable'] : index % 3 === 0 ? [] : ['reference'],
+    tags: tags.split(' / '), folders: [folders[index % folders.length]!.id], inbox: index >= 7, trashedAt: null,
+    source: '原型内嵌摄影 · Unsplash', rights: 'unknown', createdAt: SEED_TIME, updatedAt: SEED_TIME,
+  }))
+  return { assets, folders: structuredClone(folders), boards: seedBoards() }
+}
+
+export function visibleAssets(content: DemoContent, context: import('./contracts').PaneContext): LibraryAsset[] {
   const board = content.boards.find(b => b.id === context.resourceId)
   const used = new Set(board?.items.flatMap(i => i.assetId ? [i.assetId] : []))
   const words = context.query.normalize('NFC').toLocaleLowerCase().trim().split(/\s+/).filter(Boolean)
+  const folderList = content.folders ?? folders
   return content.assets.filter(a => {
+    const isTrashed = a.trashedAt !== null
+    if (context.module === 'trash') {
+      if (!isTrashed) return false
+    } else if (isTrashed) {
+      return false
+    }
     if (context.module === 'workbench' && !used.has(a.id)) return false
     if (context.module === 'inbox' && !a.inbox) return false
     if (context.module === 'library' && context.resourceId && !a.folders.includes(context.resourceId)) return false
     if (context.purpose === 'unclassified' && a.purposes.length) return false
     if (context.purpose !== 'all' && context.purpose !== 'unclassified' && !a.purposes.includes(context.purpose)) return false
-    const fields = [a.name, ...a.tags, ...a.folders.map(id => folders.find(f => f.id === id)?.name ?? '')].map(s => s.normalize('NFC').toLocaleLowerCase())
+    const fields = [a.name, ...a.tags, ...a.folders.map(id => folderList.find(f => f.id === id)?.name ?? '')].map(s => s.normalize('NFC').toLocaleLowerCase())
     return words.every(word => word.startsWith('#')
       ? a.tags.some(tag => tag.normalize('NFC').toLocaleLowerCase() === word.slice(1))
       : fields.some(field => field.includes(word)))

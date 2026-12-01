@@ -1,21 +1,20 @@
 /**
- * [INPUT]: 当前窗格、浏览选择偏好、可见 asset 集合与共享板引用。
- * [OUTPUT]: BoardHome / AssetView 的网格、列表、单击预览、左上角多选、右下角独立详情和实例定位；已有选择不改变主体单击行为。
- * [POS]: 浏览与选择层；从不把板实例去重成新的素材记录。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [INPUT]: 依赖 useWorkbench、lib/drag、lib/context-display、shared/demo 与设计系统控件。
+ * [OUTPUT]: 提供 BoardHome 与 AssetView（网格/列表、单击预览、角标多选、独立详情入口与素材拖放）。
+ * [POS]: 浏览与选择层；从不把画板实例去重成新的素材记录。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { useLayoutEffect, useRef, useState, type MouseEvent, type DragEvent } from 'react'
-import { ArrowUpRight, Check, Image, Info, Layers2, Plus, Scan, Search } from 'lucide-react'
+import { ArrowUpRight, Check, Image, ImagePlus, Info, Layers2, Plus, Scan, Search, Trash2 } from 'lucide-react'
 import type { PaneId } from '../../../shared/contracts'
-import { folders, visibleAssets, type DemoAsset } from '../../../shared/demo'
-import { canAcceptAssetDrop, useWorkbench } from '../hooks/useWorkbench'
+import { visibleAssets, type DemoAsset } from '../../../shared/demo'
+import { useWorkbench } from '../hooks/useWorkbench'
+import { ASSET_DRAG, canAcceptAssetDrop, getAssetDragSourcePane, parseAssetDrag, setAssetDragSourcePane } from '../lib/drag'
+import { describeContextTitle } from '../lib/context-display'
 import { Button } from './ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from './ui/dropdown-menu'
-import { ASSET_DRAG, parseAssetDrag } from './Sidebar'
 import { EmptyState } from './controls'
 import { AssetBatchBar } from './AssetBatchBar'
-
-let draggingFromPane: PaneId | null = null
 
 export function BoardHome({ pane }: { pane: PaneId }) {
   const w = useWorkbench()
@@ -33,12 +32,7 @@ export function AssetView({ pane }: { pane: PaneId }) {
   const key = `${c.module}:${c.resourceId}:${c.view}`
   const acceptsDrop = canAcceptAssetDrop(c)
   const dropTargetKey = acceptsDrop ? `asset-view:${pane}` : undefined
-  const dropTargetLabel = c.module === 'workbench'
-    ? board?.name ?? '画板'
-    : c.module === 'inbox'
-      ? '待整理'
-      : folders.find(f => f.id === c.resourceId)?.name
-        ?? (c.query.startsWith('#') ? c.query.slice(1) : ({ reference: '参考素材', usable: '可用素材', unclassified: '未分类用途', all: '全部素材' })[c.purpose])
+  const dropTargetLabel = describeContextTitle(c, w.content.boards, w.content.folders, { tagPrefix: false })
   const transferHover = Boolean(dropTargetKey && w.assetTransfer?.targetKey === dropTargetKey)
   useLayoutEffect(() => { if (scroller.current) scroller.current.scrollTop = c.scroll[c.view === 'list' ? 'list' : 'grid'] }, [key])
   function saveScroll() {
@@ -62,12 +56,12 @@ export function AssetView({ pane }: { pane: PaneId }) {
     w.preview(pane, id)
   }
   function drag(event: DragEvent, id: string) {
-    draggingFromPane = pane
+    setAssetDragSourcePane(pane)
     event.dataTransfer.setData(ASSET_DRAG, JSON.stringify(c.selected.includes(id) ? c.selected : [id]))
     event.dataTransfer.effectAllowed = 'copy'
   }
   function dragEnd() {
-    draggingFromPane = null
+    setAssetDragSourcePane(null)
   }
   function selection(asset: DemoAsset) {
     return <Button variant="ghost" className="asset-action tile-check" aria-label={`选择 ${asset.name}`} aria-pressed={c.selected.includes(asset.id)} title={preferences.shiftClick ? '选择图片 · Shift 连选' : '选择图片'} onClick={event => activate(event, asset.id, true)}><span aria-hidden="true"><Check size={12} /></span></Button>
@@ -77,17 +71,43 @@ export function AssetView({ pane }: { pane: PaneId }) {
     return <Button variant="ghost" className="asset-action tile-details" aria-label={`查看 ${asset.name} 的详情`} aria-pressed={active} aria-controls="workbench-inspector" title="查看详情" onClick={() => w.inspect(pane, asset.id)}><span aria-hidden="true"><Info size={16} /></span></Button>
   }
   function image(asset: DemoAsset) {
-    return <Button variant="ghost" className={c.view === 'list' ? 'list-asset' : 'asset-image'} aria-label={`${selecting ? '切换选择' : '预览'} ${asset.name}`} title={selecting ? '点击加减选择 · 双击放大' : '点击放大'} onClick={event => activate(event, asset.id)} onDoubleClick={event => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey) w.preview(pane, asset.id) }} draggable onDragStart={event => drag(event, asset.id)} onDragEnd={dragEnd}><img src={asset.image} alt="" loading="lazy" />{c.view === 'list' && <span>{asset.name}</span>}</Button>
+    return <Button variant="ghost" className={c.view === 'list' ? 'list-asset' : 'asset-image'} aria-label={`${selecting ? '切换选择' : '预览'} ${asset.name}`} title={selecting ? '点击加减选择 · 双击放大' : '点击放大'} onClick={event => activate(event, asset.id)} onDoubleClick={event => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey) w.preview(pane, asset.id) }} draggable onDragStart={event => drag(event, asset.id)} onDragEnd={dragEnd}><img src={asset.thumbnail} alt="" loading="lazy" decoding="async" />{c.view === 'list' && <span>{asset.name}</span>}</Button>
   }
+  const hasFilter = Boolean(c.query || c.purpose !== 'all')
+  const emptyTitle = hasFilter
+    ? '没有匹配的素材'
+    : c.module === 'trash'
+      ? '回收站为空'
+      : c.module === 'inbox'
+        ? '已整理完'
+        : '这里还没有图片'
+  const emptyAction = hasFilter
+    ? <Button variant="outline" size="sm" onClick={() => w.filter(pane, { query: '', purpose: 'all' })}>清除筛选</Button>
+    : c.module === 'trash'
+      ? undefined
+      : w.persistentLibrary && c.module !== 'workbench'
+        ? <Button size="sm" onClick={() => void w.importAssets({ folderId: c.module === 'library' ? c.resourceId : null, inbox: true })}><ImagePlus size={14} />导入图片</Button>
+        : <Button variant="outline" size="sm" onClick={() => w.navigatePane(pane, 'library', null)}>去素材库看看</Button>
+  const emptyBody = hasFilter
+    ? '试试其他关键词，或清除当前筛选。'
+    : c.module === 'trash'
+      ? '移入回收站的素材会暂存在这里，可以随时恢复或彻底删除。'
+      : c.module === 'inbox'
+        ? '素材仍保留在库中，随时可以找回来。'
+        : c.module === 'workbench'
+          ? '便签和文字仍在白板中；此集合只显示图片引用。'
+          : w.persistentLibrary
+            ? '从本机导入图片，原件会安全复制到托管目录，原路径文件不会被移动或替换。'
+            : '当前集合还没有素材。'
   return <><div ref={scroller} className={`asset-scroll ${c.view === 'list' ? 'list-scroll' : ''} ${c.selected.length ? 'has-selection' : ''} ${dropOver || transferHover ? 'is-drop-over' : ''}`} data-asset-drop-key={dropTargetKey} data-asset-drop-pane={pane} data-asset-drop-label={dropTargetKey ? dropTargetLabel : undefined} data-asset-drop-context={acceptsDrop ? JSON.stringify(c) : undefined} onScroll={saveScroll} onDragOver={acceptsDrop ? event => {
-    if (!event.dataTransfer.types.includes(ASSET_DRAG) || draggingFromPane === pane) return
+    if (!event.dataTransfer.types.includes(ASSET_DRAG) || getAssetDragSourcePane() === pane) return
     event.preventDefault()
     event.dataTransfer.dropEffect = 'copy'
     setDropOver(true)
   } : undefined} onDragLeave={acceptsDrop ? event => {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropOver(false)
   } : undefined} onDrop={acceptsDrop ? event => {
-    if (!event.dataTransfer.types.includes(ASSET_DRAG) || draggingFromPane === pane) return
+    if (!event.dataTransfer.types.includes(ASSET_DRAG) || getAssetDragSourcePane() === pane) return
     event.preventDefault()
     setDropOver(false)
     const ids = parseAssetDrag(event)
@@ -95,7 +115,7 @@ export function AssetView({ pane }: { pane: PaneId }) {
   } : undefined} onClick={event => {
     if (preferences.clearOnBlank && c.selected.length && !(event.target as HTMLElement).closest('[data-asset-item],button,input,[role="menu"]')) w.patchPane(pane, { selected: [] })
   }}>
-    {!assets.length ? <EmptyState icon={c.query || c.purpose !== 'all' ? Search : Image} title={c.query || c.purpose !== 'all' ? '没有匹配的素材' : c.module === 'inbox' ? '已整理完' : '这里还没有图片'} action={c.query || c.purpose !== 'all' ? <Button variant="outline" size="sm" onClick={() => w.filter(pane, { query: '', purpose: 'all' })}>清除筛选</Button> : <Button variant="outline" size="sm" onClick={() => w.navigatePane(pane, 'library', null)}>去素材库看看</Button>}>{c.query || c.purpose !== 'all' ? '试试其他关键词，或清除当前筛选。' : c.module === 'inbox' ? '素材仍保留在库中，随时可以找回来。' : '便签和文字仍在白板中；此集合只显示图片引用。'}</EmptyState> : c.view === 'list' ? <table className="asset-table">
+    {!assets.length ? <EmptyState icon={hasFilter ? Search : c.module === 'trash' ? Trash2 : Image} title={emptyTitle} action={emptyAction}>{emptyBody}</EmptyState> : c.view === 'list' ? <table className="asset-table">
       <thead><tr>{preferences.showSelectionCorner && <th aria-label="选择" />}<th>名称</th><th>用途</th><th className="asset-dimensions">尺寸</th><th>状态</th><th aria-label="详情" /></tr></thead>
       <tbody>{assets.map(asset => <tr key={asset.id} data-asset-item data-selected={c.selected.includes(asset.id)}>
         {preferences.showSelectionCorner && <td className="asset-select-cell">{selection(asset)}</td>}<td>{image(asset)}</td>

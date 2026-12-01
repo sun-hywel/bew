@@ -1,13 +1,14 @@
 /**
- * [INPUT]: 窗格会话、共享演示数据、工具栏与内容视图。
- * [OUTPUT]: Pane 集合/标签标题、结果计数、紧凑工具栏。
- * [POS]: 每个窗格独立 UI 容器；属性检查器由 Workspace 统一装配。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [INPUT]: 依赖 useWorkbench、lib/context-display、shared/demo 与 PaneToolbar/AssetView/Canvas。
+ * [OUTPUT]: 提供 Pane 单窗格容器，计算当前上下文标题与可见结果计数并挂载视图。
+ * [POS]: 每个窗格的独立 UI 容器；全局属性检查器由 Workspace 统一装配。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { Fragment, type ReactNode } from 'react'
-import { folders, visibleAssets } from '../../../shared/demo'
+import { visibleAssets } from '../../../shared/demo'
 import type { PaneId } from '../../../shared/contracts'
 import { useWorkbench } from '../hooks/useWorkbench'
+import { describeContextTitle } from '../lib/context-display'
 import { PaneToolbar } from './PaneToolbar'
 import { AssetView, BoardHome } from './AssetView'
 import { Canvas } from './Canvas'
@@ -15,7 +16,7 @@ import { Canvas } from './Canvas'
 export function Pane({ id, separator }: { id: PaneId; separator: ReactNode }) {
   const w = useWorkbench(), c = w.workspace.panes[id].current
   const active = id === w.workspace.activePane
-  const title = c.module === 'workbench' ? w.content.boards.find(b => b.id === c.resourceId)?.name ?? '工作台' : c.module === 'inbox' ? '待整理' : folders.find(f => f.id === c.resourceId)?.name ?? (c.query.startsWith('#') ? `标签 · ${c.query.slice(1)}` : ({ reference: '参考素材', usable: '可用素材', unclassified: '未分类用途', all: '全部素材' })[c.purpose])
+  const title = describeContextTitle(c, w.content.boards, w.content.folders)
   const results = visibleAssets(w.content, c)
   return <Fragment><section className={`pane ${active ? 'is-focused' : ''}`} data-pane={id} data-testid={`pane-${id}`} aria-label={`${id === 'left' ? '左' : '右'}侧窗格 · ${title}`} tabIndex={-1} onPointerDownCapture={() => w.focusPane(id)} onFocusCapture={() => w.focusPane(id)}>
     <PaneToolbar pane={id} title={title} count={c.view === 'boards' ? w.content.boards.length : results.length} />

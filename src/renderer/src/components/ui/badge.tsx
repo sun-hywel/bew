@@ -2,7 +2,7 @@
  * [INPUT]: Base UI useRender / mergeProps、CVA 与产品 token。
  * [OUTPUT]: Badge / badgeVariants，支持 render 的标签组合。
  * [POS]: shadcn base-nova 标签源码起点；由产品 token 控制外观。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { mergeProps } from '@base-ui/react/merge-props'
 import { useRender } from '@base-ui/react/use-render'

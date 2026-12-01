@@ -2,7 +2,7 @@
  * [INPUT]: Base UI Dialog、Button 和产品 token。
  * [OUTPUT]: Dialog 的 Root/Portal/Backdrop/Popup/Title/Description 组合，Popup 可定制 backdrop 类名。
  * [POS]: shadcn base-nova 对话框起点；焦点与关闭由 Base UI 管理。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import type { ComponentProps } from 'react'
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'

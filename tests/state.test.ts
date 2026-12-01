@@ -2,7 +2,7 @@
  * [INPUT]: 纯会话、命令、演示数据与 schema。
  * [OUTPUT]: 独立会话/共享内容/资源历史、精确标签搜索、浏览偏好默认补齐和外来状态边界验证。
  * [POS]: 领域回归测试，不启动桌面或写用户数据。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { describe, expect, it } from 'vitest'
 import { initialWorkspace, navigate, updateContext, toggleSplit, constrainWidth, dropContext, freshContext } from '../src/shared/workspace'

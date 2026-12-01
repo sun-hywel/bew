@@ -1,5 +1,5 @@
 /* [INPUT]: 产品 token、基础组件与文档页面结构；[OUTPUT]: 组件文档浏览器外观；[POS]: 应用内设计系统的布局层，不定义第二套颜色。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md */
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md */
 .overlay-design { width: calc(100vw - 32px); max-width: 1600px; height: calc(100vh - 64px); max-height: none; padding: 0; gap: 0; background: var(--background); }
 .ds-dialog-heading { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ds-browser { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; user-select: text; }

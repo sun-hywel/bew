@@ -1,5 +1,5 @@
 /* [INPUT]: 用户确认的 Vercel 风格中性色与 4px 尺度；[OUTPUT]: 双主题语义 token；[POS]: 唯一颜色源。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md */
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md */
 @import "tailwindcss";
 
 :root, [data-theme="light"] {

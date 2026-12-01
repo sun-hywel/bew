@@ -2,7 +2,7 @@
  * [INPUT]: React 原生 textarea 与产品 token。
  * [OUTPUT]: Textarea，保留原生编辑、撤销和 IME 行为。
  * [POS]: shadcn base-nova 多行输入起点；原生元素无需另造交互原语。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import type { ComponentProps } from 'react'
 import { cn } from '@/lib/utils'

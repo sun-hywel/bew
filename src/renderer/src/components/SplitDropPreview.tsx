@@ -2,7 +2,7 @@
  * [INPUT]: 临时拖放预览、实际区域宽度、分栏比例与提交处理器。
  * [OUTPUT]: SplitDropPreview 半屏落点、空间提示与中心取消区。
  * [POS]: Workspace 的轻量反馈层；不创建真实窗格或修改素材。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import type { CSSProperties, DragEvent } from 'react'
 import { ArrowLeft, ArrowRight, Columns2, PanelLeftClose } from 'lucide-react'

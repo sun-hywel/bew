@@ -2,7 +2,7 @@
  * [INPUT]: SessionStore、隔离临时目录与真实文件系统故障。
  * [OUTPUT]: 设置轮转、损坏保护、写失败/符号链接拒绝与串行顺序验证。
  * [POS]: 仅测试设置持久层；不接触个人 profile 或素材。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { afterEach, expect, it } from 'vitest'
 import { mkdtemp, readFile, writeFile, rm, symlink, mkdir } from 'node:fs/promises'

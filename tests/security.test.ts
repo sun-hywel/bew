@@ -2,10 +2,10 @@
  * [INPUT]: main 纯安全策略。
  * [OUTPUT]: 来源、路径和 CSP 拒绝证据。
  * [POS]: 不依赖 UI 的安全边界回归。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { expect, it } from 'vitest'
-import { isTrustedDocument, resourceKey, contentSecurityPolicy } from '../src/main/security'
+import { isTrustedDocument, mediaKey, resourceKey, contentSecurityPolicy } from '../src/main/security'
 it('只信任应用主文档与固定开发来源', () => {
   expect(isTrustedDocument('workbench://app/index.html')).toBe(true)
   for (const url of ['file:///etc/passwd', 'https://app/index.html', 'workbench://other/index.html', 'workbench://app/demo/x.jpg', 'workbench://user@app/index.html', 'workbench://app/index.html?path=secret']) expect(isTrustedDocument(url)).toBe(false)
@@ -22,4 +22,18 @@ it('生产不允许连接、内联脚本或 frame；开发仅同源连接', () =
   expect(csp).toContain("connect-src 'none'"); expect(csp).toContain("script-src 'self'")
   expect(csp).toContain("frame-src 'none'"); expect(csp).not.toContain('unsafe-eval')
   expect(contentSecurityPolicy('http://127.0.0.1:5173')).toContain("connect-src 'self'")
+  expect(csp).toContain("img-src 'self' workbench:")
+})
+it('mediaKey 只允许受管 objects/thumbs 的 SHA-256 图片键', () => {
+  const hash = 'a'.repeat(64)
+  expect(mediaKey(`workbench://media/objects/aa/${hash}.png`)).toBe(`objects/aa/${hash}.png`)
+  expect(mediaKey(`workbench://media/thumbs/aa/${hash}.jpg`)).toBe(`thumbs/aa/${hash}.jpg`)
+  for (const bad of [
+    `workbench://media/../objects/aa/${hash}.png`,
+    `workbench://media/objects/aa/${hash}.exe`,
+    `workbench://media/objects/aa/short.png`,
+    `workbench://app/objects/aa/${hash}.png`,
+    `workbench://media/objects/aa/${hash}.png?x=1`,
+    `file:///objects/aa/${hash}.png`,
+  ]) expect(mediaKey(bad), bad).toBeNull()
 })

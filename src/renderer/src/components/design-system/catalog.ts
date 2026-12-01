@@ -2,7 +2,7 @@
  * [INPUT]: components/ui 的真实导出、变体与默认值。
  * [OUTPUT]: 设计系统目录、文档元数据、属性表与用法规范。
  * [POS]: 展示页的可检索索引；不宣称尚未接入的组件可用。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 export const componentDocs = [
   { id: 'button', name: 'Button', label: '按钮', description: '让主要行动清楚，让重复操作轻巧。', source: 'components/ui/button.tsx', usage: '提交、打开和切换使用 Button。紧凑工具使用 IconButton；状态描述使用 Badge。', rules: ['default 用于当前视图最主要的行动；outline 用于次级行动。', 'secondary 表达已选或辅助行动；ghost 用于导航与工具；destructive 只用于破坏性行动。', '图标按钮必须有 aria-label；加载组合同时设置 disabled 与 aria-busy。'], api: [['variant', 'default | outline | secondary | ghost | destructive | link', 'default', '行动层级'], ['size', 'default | xs | sm | lg | icon | icon-xs | icon-sm | icon-lg', 'default', '控件尺度'], ['disabled', 'boolean', 'false', '禁用原生按钮'], ['render', 'ReactElement / render function', 'button', 'Base UI 元素组合']], code: '<Button variant="outline" size="sm">\n  <Plus size={14} />加入画板\n</Button>', avoid: '<Button variant="primary">加入画板</Button> // 没有 primary 变体' },

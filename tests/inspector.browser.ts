@@ -2,7 +2,7 @@
  * [INPUT]: renderer 网页预览、后台 Chrome 与隔离浏览器上下文。
  * [OUTPUT]: 独立详情/多选、双栏焦点、预览帧/草稿、键盘和触屏回归。
  * [POS]: renderer 交互验证；不调用桌面 API，不写个人设置。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { expect, test, type Locator } from '@playwright/test'
 

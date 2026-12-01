@@ -1,0 +1,488 @@
+/**
+ * [INPUT]: 依赖 node:sqlite、node:fs/promises、fs-safe、library-backup 与 image-meta；可选缩略图/尺寸回调。
+ * [OUTPUT]: 提供 AssetStore 类与 MediaInspector 类型，负责 SQLite 读写、受管复制导入、缩略图按需补建及委托灾备。
+ * [POS]: main 唯一生产素材存储层；绝不移动或改写用户原路径文件；灾备委托给 library-backup.ts，安全 IO 委托给 fs-safe.ts。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
+import { randomUUID } from 'node:crypto'
+import { lstat, mkdir, realpath, unlink } from 'node:fs/promises'
+import { basename, extname, join, resolve } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import {
+  failure,
+  type BackupSummary,
+  type BatchAssetsInput,
+  type ImportOptions,
+  type ImportSummary,
+  type LibraryAsset,
+  type LibraryFolder,
+  type LibrarySnapshot,
+  type Purpose,
+  type Result,
+  type UpdateAssetInput,
+} from '../shared/contracts'
+import { readRegularFileNoFollow, sha256Hex, writeFileAtomic } from './fs-safe'
+import { formatForExtension, parseImageDimensions } from './image-meta'
+import { createLibraryBackup, LIBRARY_SCHEMA_VERSION, MAX_IMPORT_BYTES, restoreLibraryBackup } from './library-backup'
+
+export type MediaInspector = {
+  inspect?: (buffer: Buffer) => { width: number; height: number } | null
+  thumbnail?: (buffer: Buffer, maxEdge: number) => Buffer | null
+}
+
+export class AssetStore {
+  readonly dbPath: string
+  readonly objectsDir: string
+  readonly thumbsDir: string
+  private db: DatabaseSync | null = null
+
+  constructor(readonly rootDir: string, private readonly media: MediaInspector = {}) {
+    this.dbPath = join(rootDir, 'library.sqlite')
+    this.objectsDir = join(rootDir, 'objects')
+    this.thumbsDir = join(rootDir, 'thumbs')
+  }
+
+  async init(): Promise<Result<LibrarySnapshot>> {
+    try {
+      await mkdir(this.rootDir, { recursive: true, mode: 0o700 })
+      await mkdir(this.objectsDir, { recursive: true, mode: 0o700 })
+      await mkdir(this.thumbsDir, { recursive: true, mode: 0o700 })
+      const db = new DatabaseSync(this.dbPath)
+      db.exec('PRAGMA journal_mode = WAL;')
+      db.exec('PRAGMA foreign_keys = ON;')
+      db.exec('PRAGMA busy_timeout = 5000;')
+      const versionRow = db.prepare('PRAGMA user_version').get() as { user_version: number }
+      if (versionRow.user_version > LIBRARY_SCHEMA_VERSION) {
+        db.close()
+        return failure('UNSUPPORTED_VERSION', '素材库版本高于当前应用支持范围；原库已保留，未做修改。')
+      }
+      if (versionRow.user_version === 0) {
+        this.applySchema(db)
+      }
+      this.db = db
+      return { ok: true, value: this.readSnapshot() }
+    } catch {
+      return failure('READ_FAILED', '无法打开本地素材库数据库，请检查目录权限或磁盘空间。')
+    }
+  }
+
+  private applySchema(db: DatabaseSync): void {
+    db.exec(`
+      BEGIN;
+      CREATE TABLE IF NOT EXISTS assets (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        sha256 TEXT NOT NULL,
+        ext TEXT NOT NULL,
+        mime TEXT NOT NULL,
+        format TEXT NOT NULL,
+        byte_size INTEGER NOT NULL,
+        width INTEGER NOT NULL,
+        height INTEGER NOT NULL,
+        storage_rel_path TEXT NOT NULL,
+        thumb_rel_path TEXT,
+        inbox INTEGER NOT NULL DEFAULT 1,
+        source TEXT NOT NULL DEFAULT '本地导入',
+        original_filename TEXT NOT NULL DEFAULT '',
+        rights TEXT NOT NULL DEFAULT 'unknown',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        trashed_at TEXT
+      );
+      CREATE TABLE IF NOT EXISTS asset_purposes (
+        asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+        purpose TEXT NOT NULL CHECK (purpose IN ('reference', 'usable')),
+        PRIMARY KEY (asset_id, purpose)
+      );
+      CREATE TABLE IF NOT EXISTS folders (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS asset_folders (
+        asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+        folder_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+        PRIMARY KEY (asset_id, folder_id)
+      );
+      CREATE TABLE IF NOT EXISTS tags (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS asset_tags (
+        asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+        tag_id TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+        PRIMARY KEY (asset_id, tag_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_assets_trashed_created ON assets(trashed_at, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_assets_inbox ON assets(inbox);
+      CREATE INDEX IF NOT EXISTS idx_assets_sha256 ON assets(sha256);
+      CREATE INDEX IF NOT EXISTS idx_asset_folders_folder ON asset_folders(folder_id);
+      CREATE INDEX IF NOT EXISTS idx_asset_tags_tag ON asset_tags(tag_id);
+      CREATE INDEX IF NOT EXISTS idx_asset_purposes_purpose ON asset_purposes(purpose);
+      PRAGMA user_version = ${LIBRARY_SCHEMA_VERSION};
+      COMMIT;
+    `)
+  }
+
+  private requireDb(): DatabaseSync {
+    if (!this.db) throw new Error('DB_NOT_INITIALIZED')
+    return this.db
+  }
+
+  close(): void {
+    if (this.db) {
+      this.db.close()
+      this.db = null
+    }
+  }
+
+  readSnapshot(): LibrarySnapshot {
+    const db = this.requireDb()
+    const folderRows = db.prepare('SELECT id, name, created_at, updated_at FROM folders ORDER BY created_at ASC').all() as Array<{
+      id: string; name: string; created_at: string; updated_at: string
+    }>
+    const folders: LibraryFolder[] = folderRows.map(row => ({
+      id: row.id, name: row.name, createdAt: row.created_at, updatedAt: row.updated_at,
+    }))
+
+    const purposeRows = db.prepare('SELECT asset_id, purpose FROM asset_purposes ORDER BY purpose ASC').all() as Array<{ asset_id: string; purpose: Purpose }>
+    const purposesByAsset = new Map<string, Purpose[]>()
+    for (const row of purposeRows) {
+      const list = purposesByAsset.get(row.asset_id) ?? []
+      list.push(row.purpose)
+      purposesByAsset.set(row.asset_id, list)
+    }
+
+    const folderLinkRows = db.prepare('SELECT asset_id, folder_id FROM asset_folders').all() as Array<{ asset_id: string; folder_id: string }>
+    const foldersByAsset = new Map<string, string[]>()
+    for (const row of folderLinkRows) {
+      const list = foldersByAsset.get(row.asset_id) ?? []
+      list.push(row.folder_id)
+      foldersByAsset.set(row.asset_id, list)
+    }
+
+    const tagLinkRows = db.prepare('SELECT at.asset_id, t.name FROM asset_tags at JOIN tags t ON t.id = at.tag_id ORDER BY t.name ASC').all() as Array<{ asset_id: string; name: string }>
+    const tagsByAsset = new Map<string, string[]>()
+    for (const row of tagLinkRows) {
+      const list = tagsByAsset.get(row.asset_id) ?? []
+      list.push(row.name)
+      tagsByAsset.set(row.asset_id, list)
+    }
+
+    const assetRows = db.prepare(`
+      SELECT id, name, format, byte_size, width, height, storage_rel_path, thumb_rel_path,
+             inbox, source, rights, created_at, updated_at, trashed_at
+      FROM assets
+      ORDER BY created_at DESC, rowid DESC
+    `).all() as Array<{
+      id: string; name: string; format: string; byte_size: number; width: number; height: number
+      storage_rel_path: string; thumb_rel_path: string | null; inbox: number; source: string
+      rights: 'unknown'; created_at: string; updated_at: string; trashed_at: string | null
+    }>
+
+    const assets: LibraryAsset[] = assetRows.map(row => {
+      const image = `workbench://media/${row.storage_rel_path}`
+      const thumbnail = row.thumb_rel_path ? `workbench://media/${row.thumb_rel_path}` : image
+      return {
+        id: row.id,
+        name: row.name,
+        image,
+        thumbnail,
+        format: row.format,
+        byteSize: row.byte_size,
+        width: row.width,
+        height: row.height,
+        purposes: purposesByAsset.get(row.id) ?? [],
+        tags: tagsByAsset.get(row.id) ?? [],
+        folders: foldersByAsset.get(row.id) ?? [],
+        inbox: row.inbox === 1,
+        trashedAt: row.trashed_at,
+        source: row.source,
+        rights: row.rights,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      }
+    })
+
+    return { assets, folders, libraryPath: this.rootDir }
+  }
+
+  async importFiles(sourcePaths: string[], options: ImportOptions = {}): Promise<Result<ImportSummary>> {
+    const db = this.requireDb()
+    const inbox = options.inbox ?? true
+    let validFolderId: string | null = null
+    if (options.folderId) {
+      const exists = db.prepare('SELECT id FROM folders WHERE id = ?').get(options.folderId) as { id: string } | undefined
+      if (exists) validFolderId = exists.id
+    }
+
+    const importedIds: string[] = []
+    let skipped = 0
+
+    for (const sourcePath of sourcePaths) {
+      const info = formatForExtension(extname(sourcePath))
+      if (!info) { skipped++; continue }
+      let buffer: Buffer
+      try {
+        buffer = await readRegularFileNoFollow(sourcePath, MAX_IMPORT_BYTES)
+      } catch {
+        skipped++
+        continue
+      }
+
+      const hash = sha256Hex(buffer)
+      const prefix = hash.slice(0, 2)
+      const storageRelPath = `objects/${prefix}/${hash}.${info.ext}`
+      const storageAbsPath = join(this.rootDir, storageRelPath)
+      await mkdir(join(this.objectsDir, prefix), { recursive: true, mode: 0o700 })
+
+      const existingBlob = await lstat(storageAbsPath).catch(() => null)
+      if (!existingBlob) {
+        await writeFileAtomic(storageAbsPath, buffer)
+      }
+
+      const dimensions = parseImageDimensions(buffer, info.ext) ?? this.media.inspect?.(buffer) ?? { width: 0, height: 0 }
+      let thumbRelPath: string | null = null
+      if (info.raster && this.media.thumbnail) {
+        const candidateRel = `thumbs/${prefix}/${hash}.jpg`
+        const candidateAbs = join(this.rootDir, candidateRel)
+        const existingThumb = await lstat(candidateAbs).catch(() => null)
+        if (existingThumb) {
+          thumbRelPath = candidateRel
+        } else {
+          try {
+            const thumbBuffer = this.media.thumbnail(buffer, 480)
+            if (thumbBuffer && thumbBuffer.length > 0) {
+              await mkdir(join(this.thumbsDir, prefix), { recursive: true, mode: 0o700 })
+              await writeFileAtomic(candidateAbs, thumbBuffer)
+              thumbRelPath = candidateRel
+            }
+          } catch {
+            thumbRelPath = null
+          }
+        }
+      }
+
+      const now = new Date().toISOString()
+      const fileName = basename(sourcePath)
+      const stem = basename(sourcePath, extname(sourcePath)).trim() || fileName
+      const assetId = `asset-${randomUUID()}`
+
+      db.exec('BEGIN;')
+      try {
+        db.prepare(`
+          INSERT INTO assets (
+            id, name, sha256, ext, mime, format, byte_size, width, height,
+            storage_rel_path, thumb_rel_path, inbox, source, original_filename, rights, created_at, updated_at, trashed_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unknown', ?, ?, NULL)
+        `).run(
+          assetId, stem, hash, info.ext, info.mime, info.format, buffer.length,
+          dimensions.width, dimensions.height, storageRelPath, thumbRelPath,
+          inbox ? 1 : 0, `本地导入 · ${fileName}`, fileName, now, now,
+        )
+        if (validFolderId) {
+          db.prepare('INSERT OR IGNORE INTO asset_folders (asset_id, folder_id) VALUES (?, ?)').run(assetId, validFolderId)
+        }
+        db.exec('COMMIT;')
+        importedIds.push(assetId)
+      } catch (error) {
+        db.exec('ROLLBACK;')
+        throw error
+      }
+    }
+
+    const library = this.readSnapshot()
+    const importedSet = new Set(importedIds)
+    const imported = library.assets.filter(asset => importedSet.has(asset.id))
+    return { ok: true, value: { imported, skipped, library } }
+  }
+
+  updateAsset(input: UpdateAssetInput): Result<LibrarySnapshot> {
+    const db = this.requireDb()
+    const exists = db.prepare('SELECT id FROM assets WHERE id = ?').get(input.id) as { id: string } | undefined
+    if (!exists) return failure('INVALID_ARGUMENT', '素材不存在。')
+    const now = new Date().toISOString()
+
+    db.exec('BEGIN;')
+    try {
+      if (input.name !== undefined) {
+        db.prepare('UPDATE assets SET name = ?, updated_at = ? WHERE id = ?').run(input.name.trim(), now, input.id)
+      }
+      if (input.inbox !== undefined) {
+        db.prepare('UPDATE assets SET inbox = ?, updated_at = ? WHERE id = ?').run(input.inbox ? 1 : 0, now, input.id)
+      }
+      if (input.purposes !== undefined) {
+        db.prepare('DELETE FROM asset_purposes WHERE asset_id = ?').run(input.id)
+        const insertPurpose = db.prepare('INSERT OR IGNORE INTO asset_purposes (asset_id, purpose) VALUES (?, ?)')
+        for (const purpose of [...new Set(input.purposes)]) {
+          insertPurpose.run(input.id, purpose)
+        }
+        db.prepare('UPDATE assets SET updated_at = ? WHERE id = ?').run(now, input.id)
+      }
+      db.exec('COMMIT;')
+      return { ok: true, value: this.readSnapshot() }
+    } catch {
+      db.exec('ROLLBACK;')
+      return failure('WRITE_FAILED', '更新素材资料失败。')
+    }
+  }
+
+  async batchAssets(input: BatchAssetsInput): Promise<Result<LibrarySnapshot>> {
+    const db = this.requireDb()
+    const ids = [...new Set(input.ids)]
+    const now = new Date().toISOString()
+    const candidateFilesToClean: Array<{ storageRelPath: string; thumbRelPath: string | null }> = []
+
+    db.exec('BEGIN;')
+    try {
+      if (input.addTag) {
+        const normalized = input.addTag.trim().normalize('NFC')
+        const existingTag = db.prepare('SELECT id FROM tags WHERE name = ?').get(normalized) as { id: string } | undefined
+        const tagId = existingTag?.id ?? `tag-${randomUUID()}`
+        if (!existingTag) db.prepare('INSERT INTO tags (id, name, created_at) VALUES (?, ?, ?)').run(tagId, normalized, now)
+        const link = db.prepare('INSERT OR IGNORE INTO asset_tags (asset_id, tag_id) VALUES (?, ?)')
+        for (const id of ids) link.run(id, tagId)
+      }
+      if (input.removeTag) {
+        const normalized = input.removeTag.trim().normalize('NFC')
+        const existingTag = db.prepare('SELECT id FROM tags WHERE name = ?').get(normalized) as { id: string } | undefined
+        if (existingTag) {
+          const unlinkStmt = db.prepare('DELETE FROM asset_tags WHERE asset_id = ? AND tag_id = ?')
+          for (const id of ids) unlinkStmt.run(id, existingTag.id)
+          db.prepare('DELETE FROM tags WHERE id = ? AND NOT EXISTS (SELECT 1 FROM asset_tags WHERE tag_id = ?)').run(existingTag.id, existingTag.id)
+        }
+      }
+      if (input.setFolderId) {
+        const folder = db.prepare('SELECT id FROM folders WHERE id = ?').get(input.setFolderId) as { id: string } | undefined
+        if (!folder) { db.exec('ROLLBACK;'); return failure('INVALID_ARGUMENT', '目标文件夹不存在。') }
+        const clear = db.prepare('DELETE FROM asset_folders WHERE asset_id = ?')
+        const insert = db.prepare('INSERT OR IGNORE INTO asset_folders (asset_id, folder_id) VALUES (?, ?)')
+        for (const id of ids) { clear.run(id); insert.run(id, folder.id) }
+      }
+      if (input.addFolderId) {
+        const folder = db.prepare('SELECT id FROM folders WHERE id = ?').get(input.addFolderId) as { id: string } | undefined
+        if (!folder) { db.exec('ROLLBACK;'); return failure('INVALID_ARGUMENT', '目标文件夹不存在。') }
+        const insert = db.prepare('INSERT OR IGNORE INTO asset_folders (asset_id, folder_id) VALUES (?, ?)')
+        for (const id of ids) insert.run(id, folder.id)
+      }
+      if (input.addPurpose) {
+        const insert = db.prepare('INSERT OR IGNORE INTO asset_purposes (asset_id, purpose) VALUES (?, ?)')
+        for (const id of ids) insert.run(id, input.addPurpose)
+      }
+      if (input.clearPurposes) {
+        const clear = db.prepare('DELETE FROM asset_purposes WHERE asset_id = ?')
+        for (const id of ids) clear.run(id)
+      }
+      if (input.inbox !== undefined) {
+        const stmt = db.prepare('UPDATE assets SET inbox = ?, updated_at = ? WHERE id = ?')
+        for (const id of ids) stmt.run(input.inbox ? 1 : 0, now, id)
+      }
+      if (input.trash) {
+        const stmt = db.prepare('UPDATE assets SET trashed_at = ?, updated_at = ? WHERE id = ?')
+        for (const id of ids) stmt.run(now, now, id)
+      }
+      if (input.restore) {
+        const stmt = db.prepare('UPDATE assets SET trashed_at = NULL, updated_at = ? WHERE id = ?')
+        for (const id of ids) stmt.run(now, id)
+      }
+      if (input.purge) {
+        const selectFiles = db.prepare('SELECT storage_rel_path, thumb_rel_path FROM assets WHERE id = ?')
+        const deleteAsset = db.prepare('DELETE FROM assets WHERE id = ?')
+        for (const id of ids) {
+          const row = selectFiles.get(id) as { storage_rel_path: string; thumb_rel_path: string | null } | undefined
+          if (row) candidateFilesToClean.push({ storageRelPath: row.storage_rel_path, thumbRelPath: row.thumb_rel_path })
+          deleteAsset.run(id)
+        }
+        db.prepare('DELETE FROM tags WHERE NOT EXISTS (SELECT 1 FROM asset_tags WHERE asset_tags.tag_id = tags.id)').run()
+      }
+      db.exec('COMMIT;')
+    } catch {
+      db.exec('ROLLBACK;')
+      return failure('WRITE_FAILED', '批量更新素材失败。')
+    }
+
+    for (const file of candidateFilesToClean) {
+      const stillReferenced = db.prepare('SELECT 1 FROM assets WHERE storage_rel_path = ? LIMIT 1').get(file.storageRelPath)
+      if (!stillReferenced) {
+        await unlink(join(this.rootDir, file.storageRelPath)).catch(() => undefined)
+        if (file.thumbRelPath) await unlink(join(this.rootDir, file.thumbRelPath)).catch(() => undefined)
+      }
+    }
+
+    return { ok: true, value: this.readSnapshot() }
+  }
+
+  createFolder(name: string): Result<LibrarySnapshot> {
+    const db = this.requireDb()
+    const trimmed = name.trim()
+    if (!trimmed) return failure('INVALID_ARGUMENT', '文件夹名称不能为空。')
+    const now = new Date().toISOString()
+    try {
+      db.prepare('INSERT INTO folders (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)').run(`folder-${randomUUID()}`, trimmed, now, now)
+      return { ok: true, value: this.readSnapshot() }
+    } catch {
+      return failure('WRITE_FAILED', '创建文件夹失败。')
+    }
+  }
+
+  renameFolder(id: string, name: string): Result<LibrarySnapshot> {
+    const db = this.requireDb()
+    const trimmed = name.trim()
+    if (!trimmed) return failure('INVALID_ARGUMENT', '文件夹名称不能为空。')
+    const now = new Date().toISOString()
+    const result = db.prepare('UPDATE folders SET name = ?, updated_at = ? WHERE id = ?').run(trimmed, now, id)
+    if (!result.changes) return failure('INVALID_ARGUMENT', '文件夹不存在。')
+    return { ok: true, value: this.readSnapshot() }
+  }
+
+  deleteFolder(id: string): Result<LibrarySnapshot> {
+    const db = this.requireDb()
+    const result = db.prepare('DELETE FROM folders WHERE id = ?').run(id)
+    if (!result.changes) return failure('INVALID_ARGUMENT', '文件夹不存在。')
+    return { ok: true, value: this.readSnapshot() }
+  }
+
+  async resolveMediaFile(relPath: string): Promise<string | null> {
+    const target = resolve(this.rootDir, relPath)
+    const rootReal = await realpath(this.rootDir).catch(() => null)
+    const targetReal = await realpath(target).catch(() => null)
+    if (!rootReal || !targetReal || !targetReal.startsWith(`${rootReal}/`)) return null
+    return targetReal
+  }
+
+  async ensureMediaFile(relPath: string): Promise<string | null> {
+    const existing = await this.resolveMediaFile(relPath)
+    if (existing) return existing
+    if (!relPath.startsWith('thumbs/') || !this.db) return null
+    const row = this.db.prepare('SELECT storage_rel_path FROM assets WHERE thumb_rel_path = ? LIMIT 1').get(relPath) as { storage_rel_path: string } | undefined
+    if (!row) return null
+    const originalPath = await this.resolveMediaFile(row.storage_rel_path)
+    if (!originalPath) return null
+    if (!this.media.thumbnail) return originalPath
+    try {
+      const bytes = await readRegularFileNoFollow(originalPath, MAX_IMPORT_BYTES)
+      const thumbBytes = this.media.thumbnail(bytes, 480)
+      if (!thumbBytes || !thumbBytes.length) return originalPath
+      const dest = resolve(this.rootDir, relPath)
+      await mkdir(join(dest, '..'), { recursive: true, mode: 0o700 })
+      await writeFileAtomic(dest, thumbBytes)
+      return await this.resolveMediaFile(relPath)
+    } catch {
+      return originalPath
+    }
+  }
+
+  async createBackup(destinationParentDir: string): Promise<Result<BackupSummary>> {
+    return createLibraryBackup(this.requireDb(), this.rootDir, destinationParentDir)
+  }
+
+  async restoreBackup(backupDir: string): Promise<Result<LibrarySnapshot>> {
+    return restoreLibraryBackup(this.rootDir, backupDir, {
+      close: () => this.close(),
+      init: () => this.init(),
+      isOpen: () => this.db !== null,
+    })
+  }
+}
