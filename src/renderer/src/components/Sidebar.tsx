@@ -173,11 +173,10 @@ export function Sidebar() {
         <NavSection
           id="workbench"
           label="工作台"
-          empty={false}
-          emptyLabel="暂无工作台"
+          empty={w.content.boards.length === 0}
+          emptyLabel="暂无画板"
           action={<IconButton label={w.persistentLibrary ? '新建画板' : '新建演示画板'} icon={Plus} size="xs" onClick={w.newBoard} />}
         >
-          {item({ label: '全部画板', icon: LayoutGrid, context: freshContext('workbench'), count: w.content.boards.length, testId: 'nav-workbench' })}
           {w.content.boards.map(board => (
             <div key={board.id} className="group flex min-w-0 items-center gap-0.5">
               <div className="min-w-0 flex-1">
