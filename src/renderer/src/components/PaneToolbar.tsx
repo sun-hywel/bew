@@ -1,12 +1,12 @@
 /**
- * [INPUT]: 依赖 useWorkbench、shared/workspace、lib/drag、lib/context-display 与 @cloudflare/kumo 控件。
- * [OUTPUT]: 提供 PaneToolbarFrame 与 PaneToolbar 单行资源/视图/搜索筛选/导入/属性入口。
- * [POS]: Pane 的紧凑顶部工具栏；窄窗搜索按需浮出，保留 IME 与页签拖放。
+ * [INPUT]: 依赖 useWorkbench、shared/workspace、lib/drag、lib/context-display 与 @cloudflare/kumo 控件（Toolbar / Tabs / DropdownMenu / InputGroup / Tooltip）。
+ * [OUTPUT]: 提供 PaneToolbarFrame、PaneToolbar 与统一的右侧 PaneActionToolbar。
+ * [POS]: Pane 的单行顶部工具栏；左侧标题弹性截断、中间视图页签不挤压、右侧统一收口为单个 Kumo Toolbar。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Archive, ArrowLeft, Check, ChevronDown, Columns2, Grid2X2, ImagePlus, Inbox, Info, LayoutDashboard, List, MoreHorizontal, PanelLeftClose, Plus, Search, SlidersHorizontal, Trash2, X } from 'lucide-react'
-import { Button, DropdownMenu, InputGroup, Tabs } from '@cloudflare/kumo'
+import { DropdownMenu, InputGroup, Tabs, Toolbar, Tooltip } from '@cloudflare/kumo'
 import type { PaneId, ViewId } from '../../../shared/contracts'
 import { MIN_SPLIT_WIDTH, otherPane } from '../../../shared/workspace'
 import { useWorkbench } from '../hooks/useWorkbench'
@@ -28,12 +28,12 @@ export function PaneToolbarFrame({
 }) {
   return (
     <header
-      className="pane-toolbar relative z-10 grid h-12 min-h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-kumo-line bg-kumo-base px-4 @[480px]:gap-4 @[480px]:px-5"
+      className="pane-toolbar relative z-10 flex h-12 min-h-12 shrink-0 items-center justify-between gap-2 border-b border-kumo-line bg-kumo-base px-4 @[480px]:gap-3 @[480px]:px-5"
       data-testid={pane ? `pane-toolbar-${pane}` : undefined}
     >
       {title}
-      {views ?? <div />}
-      <div className="flex min-w-0 items-center justify-end gap-1">{actions}</div>
+      {views && <div className="shrink-0">{views}</div>}
+      <div className="flex shrink-0 items-center">{actions}</div>
     </header>
   )
 }
@@ -41,9 +41,6 @@ export function PaneToolbarFrame({
 export function PaneToolbar({ pane, title, count }: { pane: PaneId; title: string; count: number }) {
   const w = useWorkbench()
   const c = w.workspace.panes[pane].current
-  const active = w.workspace.activePane === pane
-  const openInsert = () => w.openOverlay({ kind: 'insert', pane, boardId: c.resourceId! })
-  const collection = c.view === 'grid' || c.view === 'list'
   const views: { id: ViewId; label: string; icon: typeof Grid2X2 }[] =
     c.module === 'workbench'
       ? c.resourceId
@@ -62,7 +59,7 @@ export function PaneToolbar({ pane, title, count }: { pane: PaneId; title: strin
     <PaneToolbarFrame
       pane={pane}
       title={
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           {c.module === 'workbench' && c.resourceId ? (
             <IconButton label="返回画板列表" icon={ArrowLeft} onClick={() => w.navigatePane(pane, 'workbench', null)} />
           ) : c.module === 'inbox' ? (
@@ -96,7 +93,7 @@ export function PaneToolbar({ pane, title, count }: { pane: PaneId; title: strin
               label: (
                 <span className="inline-flex items-center gap-1.5">
                   <Icon size={13} />
-                  <span className="hidden @[520px]:inline">{label}</span>
+                  <span className="hidden @[500px]:inline">{label}</span>
                 </span>
               ),
               render: props => (
@@ -113,220 +110,287 @@ export function PaneToolbar({ pane, title, count }: { pane: PaneId; title: strin
           />
         )
       }
-      actions={
-        <>
-          {collection && (
-            <>
-              <PaneSearch pane={pane} />
-              <DropdownMenu>
-                <DropdownMenu.Trigger
-                  render={
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      shape="square"
-                      className={cn('relative shrink-0', c.purpose !== 'all' && 'text-kumo-info')}
-                      aria-label={PURPOSE_SHORT_LABELS[c.purpose]}
-                      title={`用途：${PURPOSE_SHORT_LABELS[c.purpose]}`}
-                    >
-                      <SlidersHorizontal size={15} />
-                      {c.purpose !== 'all' && (
-                        <span className="absolute right-1 top-1 size-1.5 rounded-full bg-kumo-brand" aria-hidden="true" />
-                      )}
-                    </Button>
-                  }
-                />
-                <DropdownMenu.Content align="end">
-                  <DropdownMenu.Group>
-                    <DropdownMenu.Label>用途筛选</DropdownMenu.Label>
-                    {(['all', 'reference', 'usable', 'unclassified'] as const).map(purpose => (
-                      <DropdownMenu.Item key={purpose} onClick={() => w.filter(pane, { purpose })}>
-                        <span className="flex-1">{PURPOSE_SHORT_LABELS[purpose]}</span>
-                        {c.purpose === purpose && <Check size={13} className="ml-2 text-kumo-info" />}
-                      </DropdownMenu.Item>
-                    ))}
-                  </DropdownMenu.Group>
-                </DropdownMenu.Content>
-              </DropdownMenu>
-            </>
-          )}
-          {collection && c.module !== 'workbench' && c.module !== 'trash' && w.persistentLibrary && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="shrink-0 gap-1.5"
-              aria-label="导入图片"
-              onClick={() => void w.importAssets({ folderId: c.module === 'library' ? c.resourceId : null, inbox: true })}
-            >
-              <ImagePlus size={14} />
-              <span className="hidden @[560px]:inline">导入</span>
-            </Button>
-          )}
-          {c.view === 'canvas' && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="shrink-0 gap-1.5"
-              aria-label="插入"
-              onPointerDown={event => { event.preventDefault(); openInsert() }}
-              onClick={openInsert}
-            >
-              <Plus size={14} />
-              <span className="hidden @[560px]:inline">插入</span>
-            </Button>
-          )}
-          {active && !w.workspace.split && <IconButton label="打开双栏" icon={Columns2} onClick={w.split} />}
-          <IconButton
-            label="属性"
-            icon={Info}
-            active={w.workspace.activePane === pane && w.inspector}
-            aria-expanded={w.inspector}
-            aria-controls="workbench-inspector"
-            onClick={() => { w.focusPane(pane); w.setInspector(true) }}
-          />
-          <DropdownMenu>
-            <DropdownMenu.Trigger
-              render={
-                <Button size="sm" shape="square" variant="ghost" aria-label="窗格更多操作">
-                  <MoreHorizontal size={16} />
-                </Button>
-              }
-            />
-            <DropdownMenu.Content align="end">
-              {w.workspace.split && (
-                <>
-                  <DropdownMenu.Item onClick={w.split}>
-                    <PanelLeftClose size={14} className="mr-1.5" />合并窗格
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Separator />
-                </>
-              )}
-              <DropdownMenu.Item disabled={w.width < MIN_SPLIT_WIDTH} onClick={() => w.dropNavigation(otherPane(pane), c)}>
-                <Columns2 size={14} className="mr-1.5" />在另一栏打开
-              </DropdownMenu.Item>
-              <DropdownMenu.Separator />
-              <DropdownMenu.Group>
-                <DropdownMenu.Label>
-                  {w.persistentLibrary ? '阶段 3 · 本地库与 Excalidraw 白板' : '阶段 1 · 演示工作空间'}
-                </DropdownMenu.Label>
-                <DropdownMenu.Item disabled>Eagle 迁库 / 原生外拖：阶段 4</DropdownMenu.Item>
-                <DropdownMenu.Item disabled>打包 / 签名公证：阶段 5</DropdownMenu.Item>
-              </DropdownMenu.Group>
-            </DropdownMenu.Content>
-          </DropdownMenu>
-        </>
-      }
+      actions={<PaneActionToolbar pane={pane} />}
     />
   )
 }
 
-function PaneSearch({ pane }: { pane: PaneId }) {
+function PaneActionToolbar({ pane }: { pane: PaneId }) {
   const w = useWorkbench()
   const c = w.workspace.panes[pane].current
+  const active = w.workspace.activePane === pane
+  const collection = c.view === 'grid' || c.view === 'list'
+  const openInsert = () => w.openOverlay({ kind: 'insert', pane, boardId: c.resourceId! })
+
   const [draft, setDraft] = useState(c.query)
-  const [open, setOpen] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
   const composing = useRef(false)
-  const input = useRef<HTMLInputElement>(null)
-  const trigger = useRef<HTMLButtonElement>(null)
+  const inlineInput = useRef<HTMLInputElement>(null)
+  const popoverInput = useRef<HTMLInputElement>(null)
+  const searchTrigger = useRef<HTMLButtonElement>(null)
 
   useEffect(() => { setDraft(c.query) }, [c.query, c.module, c.resourceId])
 
-  function close() {
+  function closeSearch() {
     if (!composing.current) {
-      setOpen(false)
-      trigger.current?.focus()
+      setSearchOpen(false)
+      searchTrigger.current?.focus()
     }
+  }
+
+  function handleSearchChange(value: string) {
+    setDraft(value)
+    if (!composing.current) w.filter(pane, { query: value })
+  }
+
+  function clearSearch(target: HTMLInputElement | null) {
+    setDraft('')
+    w.filter(pane, { query: '' })
+    target?.focus()
   }
 
   return (
     <div className="relative flex items-center">
-      <Button
-        ref={trigger}
-        type="button"
-        size="sm"
-        shape="square"
-        variant={draft || open ? 'secondary' : 'ghost'}
-        className="shrink-0 @[640px]:hidden"
-        aria-label="搜索当前集合"
-        aria-pressed={!!draft || open}
-        aria-expanded={open}
-        aria-controls={`pane-search-${pane}`}
-        title="搜索当前集合"
-        onPointerDown={event => {
-          event.preventDefault()
-          setOpen(true)
-          requestAnimationFrame(() => input.current?.focus())
-        }}
-        onClick={() => {
-          setOpen(true)
-          requestAnimationFrame(() => input.current?.focus())
-        }}
-      >
-        <Search size={15} strokeWidth={1.6} />
-      </Button>
+      <Toolbar size="sm" aria-label="窗格操作工具栏">
+        {collection && (
+          <>
+            <Toolbar.InputGroup className="hidden w-40 @[760px]:flex">
+              <InputGroup.Addon>
+                <Search size={14} />
+              </InputGroup.Addon>
+              <InputGroup.Input
+                ref={inlineInput}
+                aria-label="搜索当前集合"
+                placeholder="搜索素材…"
+                value={draft}
+                onChange={event => handleSearchChange(event.target.value)}
+                onCompositionStart={() => { composing.current = true; w.composition(true) }}
+                onCompositionEnd={event => {
+                  composing.current = false
+                  w.filter(pane, { query: event.currentTarget.value })
+                  w.composition(false)
+                }}
+              />
+              {draft && (
+                <InputGroup.Button
+                  variant="ghost"
+                  size="xs"
+                  tooltip="清除搜索"
+                  aria-label="清除搜索"
+                  onClick={() => clearSearch(inlineInput.current)}
+                >
+                  <X size={13} />
+                </InputGroup.Button>
+              )}
+            </Toolbar.InputGroup>
 
-      <div
-        id={`pane-search-${pane}`}
-        className={cn(
-          open
-            ? 'fixed right-3 top-[92px] z-30 flex w-[min(320px,calc(100vw-24px))] rounded-lg bg-kumo-base shadow-lg @[640px]:static @[640px]:w-44 @[640px]:bg-transparent @[640px]:shadow-none'
-            : 'hidden @[640px]:flex @[640px]:w-44',
-        )}
-      >
-        <InputGroup size="sm" className="w-full">
-          <InputGroup.Addon>
-            <Search size={14} />
-          </InputGroup.Addon>
-          <InputGroup.Input
-            ref={input}
-            aria-label="搜索当前集合"
-            placeholder="搜索素材…"
-            value={draft}
-            onChange={event => {
-              setDraft(event.target.value)
-              if (!composing.current) w.filter(pane, { query: event.target.value })
-            }}
-            onCompositionStart={() => { composing.current = true; w.composition(true) }}
-            onCompositionEnd={event => {
-              composing.current = false
-              w.filter(pane, { query: event.currentTarget.value })
-              w.composition(false)
-            }}
-            onKeyDown={event => {
-              if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
-                event.preventDefault()
-                event.stopPropagation()
-                close()
+            <Tooltip
+              content="搜索当前集合"
+              side="bottom"
+              render={
+                <Toolbar.Button
+                  ref={searchTrigger}
+                  shape="square"
+                  className={cn('@[760px]:hidden', (draft || searchOpen) && 'bg-kumo-tint text-kumo-info')}
+                  aria-label="搜索当前集合"
+                  aria-pressed={!!draft || searchOpen}
+                  aria-expanded={searchOpen}
+                  aria-controls={`pane-search-${pane}`}
+                  onPointerDown={event => {
+                    event.preventDefault()
+                    setSearchOpen(true)
+                    requestAnimationFrame(() => popoverInput.current?.focus())
+                  }}
+                  onClick={() => {
+                    setSearchOpen(true)
+                    requestAnimationFrame(() => popoverInput.current?.focus())
+                  }}
+                >
+                  <Search size={15} strokeWidth={1.6} />
+                </Toolbar.Button>
               }
-            }}
+            />
+
+            <DropdownMenu>
+              <DropdownMenu.Trigger
+                render={
+                  <Toolbar.Button
+                    shape="square"
+                    className={cn('relative', c.purpose !== 'all' && 'text-kumo-info')}
+                    aria-label={PURPOSE_SHORT_LABELS[c.purpose]}
+                    title={`用途：${PURPOSE_SHORT_LABELS[c.purpose]}`}
+                  >
+                    <SlidersHorizontal size={15} />
+                    {c.purpose !== 'all' && (
+                      <span className="absolute right-1 top-1 size-1.5 rounded-full bg-kumo-brand" aria-hidden="true" />
+                    )}
+                  </Toolbar.Button>
+                }
+              />
+              <DropdownMenu.Content align="end">
+                <DropdownMenu.Group>
+                  <DropdownMenu.Label>用途筛选</DropdownMenu.Label>
+                  {(['all', 'reference', 'usable', 'unclassified'] as const).map(purpose => (
+                    <DropdownMenu.Item key={purpose} onClick={() => w.filter(pane, { purpose })}>
+                      <span className="flex-1">{PURPOSE_SHORT_LABELS[purpose]}</span>
+                      {c.purpose === purpose && <Check size={13} className="ml-2 text-kumo-info" />}
+                    </DropdownMenu.Item>
+                  ))}
+                </DropdownMenu.Group>
+              </DropdownMenu.Content>
+            </DropdownMenu>
+          </>
+        )}
+
+        {collection && c.module !== 'workbench' && c.module !== 'trash' && w.persistentLibrary && (
+          <Tooltip
+            content="导入图片"
+            side="bottom"
+            render={
+              <Toolbar.Button
+                aria-label="导入图片"
+                className="gap-1.5"
+                onClick={() => void w.importAssets({ folderId: c.module === 'library' ? c.resourceId : null, inbox: true })}
+              >
+                <ImagePlus size={14} />
+                <span className="hidden @[600px]:inline">导入</span>
+              </Toolbar.Button>
+            }
           />
-          {draft && (
+        )}
+
+        {c.view === 'canvas' && (
+          <Tooltip
+            content="插入素材或便签"
+            side="bottom"
+            render={
+              <Toolbar.Button
+                aria-label="插入"
+                className="gap-1.5"
+                onPointerDown={event => { event.preventDefault(); openInsert() }}
+                onClick={openInsert}
+              >
+                <Plus size={14} />
+                <span className="hidden @[560px]:inline">插入</span>
+              </Toolbar.Button>
+            }
+          />
+        )}
+
+        {active && !w.workspace.split && (
+          <Tooltip
+            content="打开双栏"
+            side="bottom"
+            render={
+              <Toolbar.Button shape="square" aria-label="打开双栏" onClick={w.split}>
+                <Columns2 size={15} strokeWidth={1.6} />
+              </Toolbar.Button>
+            }
+          />
+        )}
+
+        <Tooltip
+          content="属性"
+          side="bottom"
+          render={
+            <Toolbar.Button
+              shape="square"
+              className={cn(w.workspace.activePane === pane && w.inspector && 'bg-kumo-tint text-kumo-strong')}
+              aria-label="属性"
+              aria-pressed={w.workspace.activePane === pane && w.inspector}
+              aria-expanded={w.inspector}
+              aria-controls="workbench-inspector"
+              onClick={() => { w.focusPane(pane); w.setInspector(true) }}
+            >
+              <Info size={15} strokeWidth={1.6} />
+            </Toolbar.Button>
+          }
+        />
+
+        <DropdownMenu>
+          <DropdownMenu.Trigger
+            render={
+              <Toolbar.Button shape="square" aria-label="窗格更多操作">
+                <MoreHorizontal size={16} />
+              </Toolbar.Button>
+            }
+          />
+          <DropdownMenu.Content align="end">
+            {w.workspace.split && (
+              <>
+                <DropdownMenu.Item onClick={w.split}>
+                  <PanelLeftClose size={14} className="mr-1.5" />合并窗格
+                </DropdownMenu.Item>
+                <DropdownMenu.Separator />
+              </>
+            )}
+            <DropdownMenu.Item disabled={w.width < MIN_SPLIT_WIDTH} onClick={() => w.dropNavigation(otherPane(pane), c)}>
+              <Columns2 size={14} className="mr-1.5" />在另一栏打开
+            </DropdownMenu.Item>
+            <DropdownMenu.Separator />
+            <DropdownMenu.Group>
+              <DropdownMenu.Label>
+                {w.persistentLibrary ? '阶段 3 · 本地库与 Excalidraw 白板' : '阶段 1 · 演示工作空间'}
+              </DropdownMenu.Label>
+              <DropdownMenu.Item disabled>Eagle 迁库 / 原生外拖：阶段 4</DropdownMenu.Item>
+              <DropdownMenu.Item disabled>打包 / 签名公证：阶段 5</DropdownMenu.Item>
+            </DropdownMenu.Group>
+          </DropdownMenu.Content>
+        </DropdownMenu>
+      </Toolbar>
+
+      {collection && searchOpen && (
+        <div
+          id={`pane-search-${pane}`}
+          className="fixed right-3 top-[92px] z-30 flex w-[min(320px,calc(100vw-24px))] rounded-lg bg-kumo-base shadow-lg @[760px]:hidden"
+        >
+          <InputGroup size="sm" className="w-full">
+            <InputGroup.Addon>
+              <Search size={14} />
+            </InputGroup.Addon>
+            <InputGroup.Input
+              ref={popoverInput}
+              aria-label="搜索当前集合"
+              placeholder="搜索素材…"
+              value={draft}
+              onChange={event => handleSearchChange(event.target.value)}
+              onCompositionStart={() => { composing.current = true; w.composition(true) }}
+              onCompositionEnd={event => {
+                composing.current = false
+                w.filter(pane, { query: event.currentTarget.value })
+                w.composition(false)
+              }}
+              onKeyDown={event => {
+                if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  closeSearch()
+                }
+              }}
+            />
+            {draft && (
+              <InputGroup.Button
+                variant="ghost"
+                size="xs"
+                tooltip="清除搜索"
+                aria-label="清除搜索"
+                onClick={() => clearSearch(popoverInput.current)}
+              >
+                <X size={14} />
+              </InputGroup.Button>
+            )}
             <InputGroup.Button
               variant="ghost"
               size="xs"
-              tooltip="清除搜索"
-              aria-label="清除搜索"
-              onClick={() => {
-                setDraft('')
-                w.filter(pane, { query: '' })
-                input.current?.focus()
-              }}
+              tooltip="收起搜索"
+              aria-label="收起搜索"
+              onClick={closeSearch}
             >
-              <X size={14} />
+              <ChevronDown size={15} strokeWidth={1.6} />
             </InputGroup.Button>
-          )}
-          <InputGroup.Button
-            variant="ghost"
-            size="xs"
-            className="@[640px]:hidden"
-            tooltip="收起搜索"
-            aria-label="收起搜索"
-            onClick={close}
-          >
-            <ChevronDown size={15} strokeWidth={1.6} />
-          </InputGroup.Button>
-        </InputGroup>
-      </div>
+          </InputGroup>
+        </div>
+      )}
     </div>
   )
 }
