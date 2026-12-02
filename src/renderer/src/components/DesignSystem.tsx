@@ -92,7 +92,7 @@ export function DesignSystem() {
             </InputGroup>
           </div>
 
-          <nav className="min-h-0 flex-1 space-y-3 overflow-y-auto">
+          <nav className="-mx-1 min-h-0 flex-1 space-y-3 overflow-y-auto px-1 py-0.5">
             <Button
               variant={overview ? 'secondary' : 'ghost'}
               size="sm"

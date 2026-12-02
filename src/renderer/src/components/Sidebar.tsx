@@ -116,7 +116,7 @@ export function Sidebar() {
         </div>
       </div>
 
-      <nav className="min-h-0 flex-1 overflow-y-auto pr-0.5" aria-label="素材与画板">
+      <nav className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 py-0.5" aria-label="素材与画板">
         <div className="flex flex-col gap-0.5">
           {item({ label: '全部', icon: LayoutGrid, context: freshContext('library'), count: activeAssets.length, testId: 'nav-library' })}
           {item({ label: '待整理', icon: Inbox, context: freshContext('inbox'), count: activeAssets.filter(asset => asset.inbox).length, testId: 'nav-inbox' })}
