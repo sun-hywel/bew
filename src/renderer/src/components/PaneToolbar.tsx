@@ -5,7 +5,7 @@
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Archive, ArrowLeft, Check, ChevronDown, Columns2, Grid2X2, ImagePlus, Inbox, Info, LayoutDashboard, List, MoreHorizontal, PanelLeftClose, Plus, Search, SlidersHorizontal, Trash2, X } from 'lucide-react'
+import { Archive, ArrowLeft, Check, ChevronDown, Columns2, FolderInput, Grid2X2, ImagePlus, Inbox, Info, LayoutDashboard, List, MoreHorizontal, PanelLeftClose, Plus, Search, SlidersHorizontal, Trash2, X } from 'lucide-react'
 import { DropdownMenu, InputGroup, Tabs, Toolbar, Tooltip } from '@cloudflare/kumo'
 import type { PaneId, ViewId } from '../../../shared/contracts'
 import { MIN_SPLIT_WIDTH, otherPane } from '../../../shared/workspace'
@@ -330,9 +330,11 @@ function PaneActionToolbar({ pane }: { pane: PaneId }) {
             <DropdownMenu.Separator />
             <DropdownMenu.Group>
               <DropdownMenu.Label>
-                {w.persistentLibrary ? '阶段 3 · 本地库与 Excalidraw 白板' : '阶段 1 · 演示工作空间'}
+                {w.persistentLibrary ? '阶段 4 · 迁库、外拖与快速入库' : '阶段 1 · 演示工作空间'}
               </DropdownMenu.Label>
-              <DropdownMenu.Item disabled>Eagle 迁库 / 原生外拖：阶段 4</DropdownMenu.Item>
+              <DropdownMenu.Item disabled={!w.persistentLibrary} onClick={() => void w.importEagleLibrary()}>
+                <FolderInput size={14} className="mr-1.5" />从 Eagle 迁库…
+              </DropdownMenu.Item>
               <DropdownMenu.Item disabled>打包 / 签名公证：阶段 5</DropdownMenu.Item>
             </DropdownMenu.Group>
           </DropdownMenu.Content>

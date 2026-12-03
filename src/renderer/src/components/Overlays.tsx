@@ -21,6 +21,7 @@ export function Overlays() {
   const w = useWorkbench()
   const overlay = w.overlay
   const [position, setPosition] = useState({ x: 0, y: 0 })
+  const [migratingEagle, setMigratingEagle] = useState(false)
   const drag = useRef<{ x: number; y: number; startX: number; startY: number } | null>(null)
   if (!overlay) return null
 
@@ -239,16 +240,38 @@ export function Overlays() {
               )}
 
               {w.persistentLibrary && (
-                <div className="flex flex-col gap-2 border-t border-kumo-hairline pt-4">
-                  <h3 className="text-xs font-semibold text-kumo-strong">素材库备份与恢复</h3>
-                  <p className="text-xs leading-relaxed text-kumo-subtle">
-                    备份会生成一致时点的 SQLite 快照、全部托管原件与 SHA-256 校验清单。恢复前会逐文件核对摘要，并在切换前自动保留当前库副本。
-                  </p>
-                  <div className="mt-1 flex flex-wrap gap-2">
-                    <Button size="sm" variant="outline" onClick={() => void w.backupLibrary()}>创建备份</Button>
-                    <Button size="sm" variant="outline" onClick={() => void w.restoreLibrary()}>从备份恢复</Button>
+                <>
+                  <div className="flex flex-col gap-2 border-t border-kumo-hairline pt-4">
+                    <h3 className="text-xs font-semibold text-kumo-strong">素材库备份与恢复</h3>
+                    <p className="text-xs leading-relaxed text-kumo-subtle">
+                      备份会生成一致时点的 SQLite 快照、全部托管原件与 SHA-256 校验清单。恢复前会逐文件核对摘要，并在切换前自动保留当前库副本。
+                    </p>
+                    <div className="mt-1 flex flex-wrap gap-2">
+                      <Button size="sm" variant="outline" onClick={() => void w.backupLibrary()}>创建备份</Button>
+                      <Button size="sm" variant="outline" onClick={() => void w.restoreLibrary()}>从备份恢复</Button>
+                    </div>
                   </div>
-                </div>
+                  <div className="flex flex-col gap-2 border-t border-kumo-hairline pt-4">
+                    <h3 className="text-xs font-semibold text-kumo-strong">Eagle 迁库</h3>
+                    <p className="text-xs leading-relaxed text-kumo-subtle">
+                      只读扫描 Eagle `.library` 目录，保留嵌套文件夹与标签结构并按 SHA-256 自动去重；绝不改动或移动原 Eagle 目录。
+                    </p>
+                    <div className="mt-1 flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        loading={migratingEagle}
+                        disabled={migratingEagle}
+                        onClick={() => {
+                          setMigratingEagle(true)
+                          void w.importEagleLibrary().finally(() => setMigratingEagle(false))
+                        }}
+                      >
+                        选择 Eagle 素材库并迁移…
+                      </Button>
+                    </div>
+                  </div>
+                </>
               )}
 
               <div className="flex flex-col gap-2 border-t border-kumo-hairline pt-4">
@@ -266,21 +289,21 @@ export function Overlays() {
                 <div className="flex items-center gap-2">
                   <h3 className="text-xs font-semibold text-kumo-strong">当前阶段</h3>
                   <Badge variant="secondary">
-                    {w.persistentLibrary ? '阶段 3 · 素材库与 Excalidraw 白板' : '阶段 1 · 桌面骨架'}
+                    {w.persistentLibrary ? '阶段 4 · 迁库、外拖与快速入库' : '阶段 1 · 桌面骨架'}
                   </Badge>
                 </div>
                 <p className="text-xs leading-relaxed text-kumo-subtle">
                   {w.persistentLibrary
-                    ? '素材、文件夹、标签、用途、待整理、回收站与 Excalidraw 生产白板均通过 SQLite + 托管复制目录持久化保存；原路径文件不被修改。'
+                    ? '已打通 SQLite 素材库、Excalidraw 白板、Finder 拖入/Cmd+V 粘贴入库、原生外拖到外部应用及 Eagle 无损迁库；原路径文件不被修改。'
                     : w.health
                       ? '临时浏览模式，未写入本地设置。'
-                      : '可体验三模块、分栏、Excalidraw 白板与 Kumo UI 设计系统。真实桌面导入、SQLite 持久化与备份请在 Mac 应用中验证。'}
+                      : '可体验三模块、分栏、Excalidraw 白板与 Kumo UI 设计系统。真实桌面导入、外拖、Eagle 迁库与备份请在 Mac 应用中验证。'}
                 </p>
               </div>
 
               <div className="flex flex-col gap-1 border-t border-kumo-hairline pt-4 text-xs leading-relaxed text-kumo-subtle">
                 <h3 className="text-xs font-semibold text-kumo-strong">能力边界</h3>
-                <p>Eagle 迁库、网页收藏、设计软件外拖、打包签名与 AI 属于后续阶段，尚未接入。</p>
+                <p>大库虚拟滚动、后台队列、网页收藏、打包签名公证与 AI 属于后续阶段，尚未接入。</p>
                 <p>界面层采用 Cloudflare Kumo UI + Tailwind CSS v4 语义设计系统，自动支持浅色与深色模式。</p>
               </div>
             </div>

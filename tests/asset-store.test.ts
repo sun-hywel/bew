@@ -5,12 +5,12 @@
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { createHash } from 'node:crypto'
-import { lstat, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { AssetStore } from '../src/main/asset-store'
+import { AssetStore, collectImagePaths } from '../src/main/asset-store'
 
 // 2x3 valid minimal PNG buffer
 const SAMPLE_PNG = Buffer.from(
@@ -259,5 +259,124 @@ describe('AssetStore SQLite + 受管复制托管', () => {
     expect(result.value.asset.inbox).toBe(true)
     expect(result.value.asset.source).toBe('白板粘贴导入')
     expect(result.value.library.assets).toHaveLength(1)
+  })
+
+  it('collectImagePaths 递归收集受支持图片，忽略非图片与符号链接', async () => {
+    const dropRoot = await mkdtemp(join(tmpdir(), 'workbench-drop-'))
+    const subDir = join(dropRoot, 'nested')
+    await mkdir(subDir)
+    const pngPath = join(dropRoot, 'a.png')
+    const jpgPath = join(subDir, 'b.jpg')
+    const txtPath = join(subDir, 'note.txt')
+    const linkPath = join(dropRoot, 'link.png')
+    await writeFile(pngPath, SAMPLE_PNG)
+    await writeFile(jpgPath, SAMPLE_JPG)
+    await writeFile(txtPath, 'ignore me')
+    await symlink(pngPath, linkPath)
+
+    try {
+      const collected = await collectImagePaths([dropRoot, linkPath])
+      expect(collected.files.sort()).toEqual([pngPath, jpgPath].sort())
+      expect(collected.skipped).toBe(3)
+    } finally {
+      await rm(dropRoot, { recursive: true, force: true })
+    }
+  })
+
+  it('prepareNativeDrag 在 staging 目录生成安全可读文件名副本且不改动原件', async () => {
+    const srcPath = join(sourceDir, 'arch.png')
+    await writeFile(srcPath, SAMPLE_PNG)
+    const imported = await store.importFiles([srcPath])
+    expect(imported.ok).toBe(true)
+    if (!imported.ok) return
+    const asset = imported.value.imported[0]!
+    expect(store.updateAsset({ id: asset.id, name: '建筑/立面:01?' }).ok).toBe(true)
+
+    const stagingRoot = await mkdtemp(join(tmpdir(), 'workbench-drag-staging-'))
+    try {
+      const prepared = store.prepareNativeDrag([asset.id, asset.id], stagingRoot)
+      expect(prepared).not.toBeNull()
+      expect(prepared!.files).toHaveLength(1)
+      expect(prepared!.files[0]).toMatch(/建筑_立面_01_\.png$/)
+      expect(await readFile(prepared!.files[0]!)).toEqual(SAMPLE_PNG)
+    } finally {
+      await rm(stagingRoot, { recursive: true, force: true })
+    }
+  })
+
+  it('importEagleLibrary 只读迁库：保留嵌套文件夹/标签、忽略缩略图与已删项并支持 SHA-256 去重', async () => {
+    const eagleDir = await mkdtemp(join(tmpdir(), 'workbench-eagle-lib-'))
+    try {
+      await mkdir(join(eagleDir, 'images', 'item1.info'), { recursive: true })
+      await mkdir(join(eagleDir, 'images', 'item2.info'), { recursive: true })
+      await mkdir(join(eagleDir, 'images', 'deleted.info'), { recursive: true })
+
+      await writeFile(join(eagleDir, 'metadata.json'), JSON.stringify({
+        folders: [
+          {
+            id: 'ef-root',
+            name: '视觉参考',
+            children: [{ id: 'ef-sub', name: '极简建筑', children: [] }],
+          },
+        ],
+      }))
+
+      const img1Path = join(eagleDir, 'images', 'item1.info', '立面.png')
+      await writeFile(img1Path, SAMPLE_PNG)
+      await writeFile(join(eagleDir, 'images', 'item1.info', '立面_thumbnail.png'), SAMPLE_PNG)
+      await writeFile(join(eagleDir, 'images', 'item1.info', 'metadata.json'), JSON.stringify({
+        id: 'item1',
+        name: '立面',
+        ext: 'png',
+        url: 'https://example.com/arch',
+        tags: ['极简', '光影'],
+        folders: ['ef-sub'],
+        isDeleted: false,
+      }))
+
+      const img2Path = join(eagleDir, 'images', 'item2.info', '空间.jpg')
+      await writeFile(img2Path, SAMPLE_JPG)
+      await writeFile(join(eagleDir, 'images', 'item2.info', 'metadata.json'), JSON.stringify({
+        id: 'item2',
+        name: '空间',
+        ext: 'jpg',
+        tags: ['光影'],
+        folders: ['ef-root'],
+      }))
+
+      await writeFile(join(eagleDir, 'images', 'deleted.info', '废片.png'), SAMPLE_PNG)
+      await writeFile(join(eagleDir, 'images', 'deleted.info', 'metadata.json'), JSON.stringify({
+        id: 'deleted',
+        name: '废片',
+        ext: 'png',
+        isDeleted: true,
+      }))
+
+      const hashBefore = sha(await readFile(img1Path))
+      const res1 = await store.importEagleLibrary(eagleDir)
+      expect(res1.ok).toBe(true)
+      if (!res1.ok) return
+      expect(res1.value.imported).toBe(2)
+      expect(res1.value.deduplicated).toBe(0)
+      expect(res1.value.skipped).toBe(1)
+      expect(res1.value.foldersCreated).toBe(2)
+      expect(res1.value.library.folders.map(f => f.name)).toEqual(['视觉参考', '视觉参考 / 极简建筑'])
+      const item1 = res1.value.library.assets.find(a => a.name === '立面')!
+      expect(item1.tags).toEqual(['光影', '极简'])
+      expect(item1.source).toBe('Eagle 迁库 · example.com')
+      expect(item1.inbox).toBe(false)
+      expect(sha(await readFile(img1Path))).toBe(hashBefore)
+
+      // 二次迁库：同 SHA-256 应自动去重，不生成重复资产
+      const res2 = await store.importEagleLibrary(eagleDir)
+      expect(res2.ok).toBe(true)
+      if (!res2.ok) return
+      expect(res2.value.imported).toBe(0)
+      expect(res2.value.deduplicated).toBe(2)
+      expect(res2.value.foldersCreated).toBe(0)
+      expect(res2.value.library.assets).toHaveLength(2)
+    } finally {
+      await rm(eagleDir, { recursive: true, force: true })
+    }
   })
 })

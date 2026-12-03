@@ -215,3 +215,60 @@ test('阶段 2 闭环：真实导入、原件不动、浏览/多选/预览、整
   await expect(pane3.getByTestId('canvas-left').locator('.excalidraw')).toBeVisible()
   await expect(pane3.getByText('1 项引用')).toBeVisible()
 })
+
+test('阶段 4 闭环：Eagle 无损迁库、系统剪贴板粘贴入库与原生外拖出口', async () => {
+  const { mkdir } = await import('node:fs/promises')
+  const eagleDir = join(sampleDir, 'demo.library')
+  await mkdir(join(eagleDir, 'images', 'e1.info'), { recursive: true })
+  await mkdir(join(eagleDir, 'images', 'e2.info'), { recursive: true })
+  await writeFile(join(eagleDir, 'metadata.json'), JSON.stringify({
+    folders: [{ id: 'ef1', name: 'Eagle 参考', children: [] }],
+  }))
+  const archPath = join(eagleDir, 'images', 'e1.info', '建筑立面.jpg')
+  await cp(resolve('src/renderer/public/demo/arch.jpg'), archPath)
+  await writeFile(join(eagleDir, 'images', 'e1.info', '建筑立面_thumbnail.jpg'), await readFile(archPath))
+  await writeFile(join(eagleDir, 'images', 'e1.info', 'metadata.json'), JSON.stringify({
+    id: 'e1', name: '建筑立面', ext: 'jpg', tags: ['建筑'], folders: ['ef1'],
+  }))
+  await cp(resolve('src/renderer/public/demo/forest.jpg'), join(eagleDir, 'images', 'e2.info', '林间光影.jpg'))
+  await writeFile(join(eagleDir, 'images', 'e2.info', 'metadata.json'), JSON.stringify({
+    id: 'e2', name: '林间光影', ext: 'jpg', tags: ['自然'], folders: [], isDeleted: false,
+  }))
+  const eagleHashBefore = createHash('sha256').update(await readFile(archPath)).digest('hex')
+
+  await page.getByTestId('nav-library').click()
+  await app.evaluate(({ dialog }, target) => {
+    dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [target] })) as typeof dialog.showOpenDialog
+  }, eagleDir)
+  await page.getByRole('button', { name: '窗格更多操作', exact: true }).click()
+  await page.getByRole('menuitem', { name: '从 Eagle 迁库…', exact: true }).click()
+  await expect(page.getByText(/Eagle 迁库完成：导入 2 项/)).toBeVisible()
+  expect(createHash('sha256').update(await readFile(archPath)).digest('hex')).toBe(eagleHashBefore)
+
+  const pane = page.getByTestId('pane-left')
+  const nav = page.getByRole('complementary', { name: '主导航' })
+  await expect(pane.locator('.asset-tile')).toHaveCount(2)
+  await expect(nav.getByRole('button', { name: 'Eagle 参考 1', exact: true })).toBeVisible()
+  await expect(nav.getByRole('button', { name: '建筑 1', exact: true })).toBeVisible()
+
+  // 验证选中后出现「拖出到设计软件」入口
+  const checkBtn = pane.getByRole('button', { name: '选择 建筑立面', exact: true })
+  await checkBtn.focus()
+  await checkBtn.press('Space')
+  await expect(pane.getByRole('button', { name: '拖出到设计软件', exact: true })).toBeVisible()
+  await pane.getByRole('button', { name: '取消选择', exact: true }).click()
+
+  // 写入真实图片到系统剪贴板并验证粘贴入库（使用未导入过的新图避免 SHA-256 去重）
+  const sampleBase64 = (await readFile(resolve('src/renderer/public/demo/canyon.jpg'))).toString('base64')
+  await app.evaluate(async ({ clipboard, ClipboardItem }, base64) => {
+    const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0))
+    await clipboard.write([new ClipboardItem({ 'image/jpeg': new Blob([bytes], { type: 'image/jpeg' }) })])
+  }, sampleBase64)
+  await pane.click()
+  await page.evaluate(() => {
+    const dt = new DataTransfer()
+    document.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }))
+  })
+  await expect(page.getByText(/已从剪贴板导入 1 张图片/)).toBeVisible()
+  await expect(pane.locator('.asset-tile')).toHaveCount(3)
+})

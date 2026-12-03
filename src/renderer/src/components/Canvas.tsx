@@ -9,7 +9,7 @@ import { Excalidraw } from '@excalidraw/excalidraw'
 import type { BinaryFileData, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
 import type { BoardSceneElement, LibraryAsset, PaneId } from '../../../shared/contracts'
 import { useWorkbench } from '../hooks/useWorkbench'
-import { ASSET_DRAG, parseAssetDrag } from '../lib/drag'
+import { ASSET_DRAG, isExternalFileDrag, parseAssetDrag } from '../lib/drag'
 import { seedItemsToSceneElements } from '../lib/excalidraw-scene'
 
 function sceneSignature(elements: readonly Record<string, unknown>[]): string {
@@ -204,14 +204,6 @@ function ExcalidrawBoard({ pane, boardId }: { pane: PaneId; boardId: string }) {
   }
 
   function handleDrop(event: React.DragEvent) {
-    if (!event.dataTransfer.types.includes(ASSET_DRAG)) return
-    event.preventDefault()
-    setDropOver(false)
-    const ids = parseAssetDrag(event)
-    if (!ids || !board) {
-      w.setNotice('未识别的素材引用；未修改画板')
-      return
-    }
     let at: { x: number; y: number } | undefined
     if (api && surface.current) {
       const rect = surface.current.getBoundingClientRect()
@@ -221,6 +213,24 @@ function ExcalidrawBoard({ pane, boardId }: { pane: PaneId; boardId: string }) {
         x: (event.clientX - rect.left) / zoom - (state.scrollX || 0),
         y: (event.clientY - rect.top) / zoom - (state.scrollY || 0),
       }
+    }
+    if (w.persistentLibrary && isExternalFileDrag(event)) {
+      event.preventDefault()
+      setDropOver(false)
+      const files = Array.from(event.dataTransfer.files)
+      if (!files.length || !board) return
+      void w.importDroppedFiles(files, { inbox: true }).then(imported => {
+        if (imported.length) w.addToBoard(pane, board.id, imported.map(a => a.id), at)
+      })
+      return
+    }
+    if (!event.dataTransfer.types.includes(ASSET_DRAG)) return
+    event.preventDefault()
+    setDropOver(false)
+    const ids = parseAssetDrag(event)
+    if (!ids || !board) {
+      w.setNotice('未识别的素材引用；未修改画板')
+      return
     }
     w.addToBoard(pane, board.id, ids, at)
   }
@@ -241,7 +251,7 @@ function ExcalidrawBoard({ pane, boardId }: { pane: PaneId; boardId: string }) {
       data-asset-drop-label={board?.name ?? '画板'}
       aria-label="生产白板画布"
       onDragOver={event => {
-        if (!event.dataTransfer.types.includes(ASSET_DRAG)) return
+        if (!event.dataTransfer.types.includes(ASSET_DRAG) && !(w.persistentLibrary && isExternalFileDrag(event))) return
         event.preventDefault()
         event.dataTransfer.dropEffect = 'copy'
         setDropOver(true)

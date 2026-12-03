@@ -5,7 +5,8 @@
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { randomUUID } from 'node:crypto'
-import { lstat, mkdir, realpath, unlink } from 'node:fs/promises'
+import { copyFileSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs'
+import { lstat, mkdir, readdir, realpath, unlink } from 'node:fs/promises'
 import { basename, extname, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import {
@@ -14,6 +15,7 @@ import {
   type BatchAssetsInput,
   type BoardSceneElement,
   type CreateBoardInput,
+  type EagleImportSummary,
   type ImportImageDataInput,
   type ImportOptions,
   type ImportSummary,
@@ -28,12 +30,82 @@ import {
   type UpdateAssetInput,
 } from '../shared/contracts'
 import { readRegularFileNoFollow, sha256Hex, writeFileAtomic } from './fs-safe'
-import { formatForExtension, parseImageDimensions } from './image-meta'
+import { formatForExtension, parseImageDimensions, type ImageFormatInfo } from './image-meta'
 import { createLibraryBackup, LIBRARY_SCHEMA_VERSION, MAX_IMPORT_BYTES, restoreLibraryBackup } from './library-backup'
+import { importEagleLibrary as runEagleImport } from './eagle-importer'
 
 export type MediaInspector = {
   inspect?: (buffer: Buffer) => { width: number; height: number } | null
   thumbnail?: (buffer: Buffer, maxEdge: number) => Buffer | null
+}
+
+export type ImportBufferInput = {
+  buffer: Buffer
+  info: ImageFormatInfo
+  name: string
+  originalFilename: string
+  source: string
+  inbox: boolean
+  folderIds?: string[]
+  tags?: string[]
+  dedupeBySha256?: boolean
+}
+
+export async function collectImagePaths(
+  rawPaths: string[],
+  maxFiles = 500,
+  maxDepth = 6,
+): Promise<{ files: string[]; skipped: number }> {
+  const files: string[] = []
+  let skipped = 0
+
+  async function walk(targetPath: string, depth: number): Promise<void> {
+    if (files.length >= maxFiles) return
+    let stat
+    try {
+      stat = await lstat(targetPath)
+    } catch {
+      skipped++
+      return
+    }
+    if (stat.isSymbolicLink()) {
+      skipped++
+      return
+    }
+    if (stat.isFile()) {
+      if (formatForExtension(extname(targetPath))) files.push(targetPath)
+      else skipped++
+      return
+    }
+    if (!stat.isDirectory() || depth >= maxDepth) {
+      skipped++
+      return
+    }
+    let entries
+    try {
+      entries = await readdir(targetPath, { withFileTypes: true })
+    } catch {
+      skipped++
+      return
+    }
+    for (const entry of entries) {
+      if (files.length >= maxFiles) break
+      if (entry.name.startsWith('.')) continue
+      if (entry.isSymbolicLink()) { skipped++; continue }
+      await walk(join(targetPath, entry.name), depth + 1)
+    }
+  }
+
+  for (const raw of rawPaths) {
+    if (files.length >= maxFiles) break
+    await walk(raw, 0)
+  }
+  return { files, skipped }
+}
+
+function sanitizeDragFilename(name: string, fallback: string): string {
+  const cleaned = name.replace(/[/\\:*?"<>|\x00-\x1f]/g, '_').trim()
+  return cleaned.slice(0, 100) || fallback
 }
 
 export class AssetStore {
@@ -284,6 +356,118 @@ export class AssetStore {
     return { assets, folders, boards, libraryPath: this.rootDir }
   }
 
+  async importBufferRecord(input: ImportBufferInput): Promise<{ status: 'imported' | 'deduplicated'; assetId: string; tagsLinked: number }> {
+    const db = this.requireDb()
+    const hash = sha256Hex(input.buffer)
+    const now = new Date().toISOString()
+    const uniqueFolders = [...new Set(input.folderIds ?? [])]
+    const uniqueTags = [...new Set((input.tags ?? []).map(t => t.trim().normalize('NFC')).filter(Boolean))]
+
+    if (input.dedupeBySha256) {
+      const existing = db.prepare('SELECT id FROM assets WHERE sha256 = ? AND trashed_at IS NULL LIMIT 1').get(hash) as { id: string } | undefined
+      if (existing) {
+        let tagsLinked = 0
+        db.exec('BEGIN;')
+        try {
+          const checkFolder = db.prepare('SELECT 1 FROM folders WHERE id = ?')
+          const linkFolder = db.prepare('INSERT OR IGNORE INTO asset_folders (asset_id, folder_id) VALUES (?, ?)')
+          for (const folderId of uniqueFolders) {
+            if (checkFolder.get(folderId)) linkFolder.run(existing.id, folderId)
+          }
+          tagsLinked = this.attachTagsTx(db, existing.id, uniqueTags, now)
+          db.exec('COMMIT;')
+          return { status: 'deduplicated', assetId: existing.id, tagsLinked }
+        } catch (error) {
+          db.exec('ROLLBACK;')
+          throw error
+        }
+      }
+    }
+
+    const prefix = hash.slice(0, 2)
+    const storageRelPath = `objects/${prefix}/${hash}.${input.info.ext}`
+    const storageAbsPath = join(this.rootDir, storageRelPath)
+    await mkdir(join(this.objectsDir, prefix), { recursive: true, mode: 0o700 })
+    const existingBlob = await lstat(storageAbsPath).catch(() => null)
+    if (!existingBlob) await writeFileAtomic(storageAbsPath, input.buffer)
+
+    const dimensions = parseImageDimensions(input.buffer, input.info.ext) ?? this.media.inspect?.(input.buffer) ?? { width: 0, height: 0 }
+    let thumbRelPath: string | null = null
+    if (input.info.raster && this.media.thumbnail) {
+      const candidateRel = `thumbs/${prefix}/${hash}.jpg`
+      const candidateAbs = join(this.rootDir, candidateRel)
+      const existingThumb = await lstat(candidateAbs).catch(() => null)
+      if (existingThumb) {
+        thumbRelPath = candidateRel
+      } else {
+        try {
+          const thumbBuffer = this.media.thumbnail(input.buffer, 480)
+          if (thumbBuffer && thumbBuffer.length > 0) {
+            await mkdir(join(this.thumbsDir, prefix), { recursive: true, mode: 0o700 })
+            await writeFileAtomic(candidateAbs, thumbBuffer)
+            thumbRelPath = candidateRel
+          }
+        } catch {
+          thumbRelPath = null
+        }
+      }
+    }
+
+    const assetId = `asset-${randomUUID()}`
+    let tagsLinked = 0
+    db.exec('BEGIN;')
+    try {
+      db.prepare(`
+        INSERT INTO assets (
+          id, name, sha256, ext, mime, format, byte_size, width, height,
+          storage_rel_path, thumb_rel_path, inbox, source, original_filename, rights, created_at, updated_at, trashed_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unknown', ?, ?, NULL)
+      `).run(
+        assetId, input.name, hash, input.info.ext, input.info.mime, input.info.format, input.buffer.length,
+        dimensions.width, dimensions.height, storageRelPath, thumbRelPath,
+        input.inbox ? 1 : 0, input.source, input.originalFilename, now, now,
+      )
+      const checkFolder = db.prepare('SELECT 1 FROM folders WHERE id = ?')
+      const linkFolder = db.prepare('INSERT OR IGNORE INTO asset_folders (asset_id, folder_id) VALUES (?, ?)')
+      for (const folderId of uniqueFolders) {
+        if (checkFolder.get(folderId)) linkFolder.run(assetId, folderId)
+      }
+      tagsLinked = this.attachTagsTx(db, assetId, uniqueTags, now)
+      db.exec('COMMIT;')
+      return { status: 'imported', assetId, tagsLinked }
+    } catch (error) {
+      db.exec('ROLLBACK;')
+      throw error
+    }
+  }
+
+  private attachTagsTx(db: DatabaseSync, assetId: string, tags: string[], now: string): number {
+    if (!tags.length) return 0
+    let linked = 0
+    const selectTag = db.prepare('SELECT id FROM tags WHERE name = ?')
+    const insertTag = db.prepare('INSERT INTO tags (id, name, created_at) VALUES (?, ?, ?)')
+    const linkTag = db.prepare('INSERT OR IGNORE INTO asset_tags (asset_id, tag_id) VALUES (?, ?)')
+    for (const tagName of tags) {
+      const existingTag = selectTag.get(tagName) as { id: string } | undefined
+      const tagId = existingTag?.id ?? `tag-${randomUUID()}`
+      if (!existingTag) insertTag.run(tagId, tagName, now)
+      const result = linkTag.run(assetId, tagId)
+      if (result.changes > 0) linked++
+    }
+    return linked
+  }
+
+  ensureFolderByName(name: string): { id: string; created: boolean } {
+    const db = this.requireDb()
+    const trimmed = name.trim()
+    const existing = db.prepare('SELECT id FROM folders WHERE name = ? LIMIT 1').get(trimmed) as { id: string } | undefined
+    if (existing) return { id: existing.id, created: false }
+    const now = new Date().toISOString()
+    const id = `folder-${randomUUID()}`
+    db.prepare('INSERT INTO folders (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)').run(id, trimmed, now, now)
+    return { id, created: true }
+  }
+
   async importFiles(sourcePaths: string[], options: ImportOptions = {}): Promise<Result<ImportSummary>> {
     const db = this.requireDb()
     const inbox = options.inbox ?? true
@@ -307,65 +491,18 @@ export class AssetStore {
         continue
       }
 
-      const hash = sha256Hex(buffer)
-      const prefix = hash.slice(0, 2)
-      const storageRelPath = `objects/${prefix}/${hash}.${info.ext}`
-      const storageAbsPath = join(this.rootDir, storageRelPath)
-      await mkdir(join(this.objectsDir, prefix), { recursive: true, mode: 0o700 })
-
-      const existingBlob = await lstat(storageAbsPath).catch(() => null)
-      if (!existingBlob) {
-        await writeFileAtomic(storageAbsPath, buffer)
-      }
-
-      const dimensions = parseImageDimensions(buffer, info.ext) ?? this.media.inspect?.(buffer) ?? { width: 0, height: 0 }
-      let thumbRelPath: string | null = null
-      if (info.raster && this.media.thumbnail) {
-        const candidateRel = `thumbs/${prefix}/${hash}.jpg`
-        const candidateAbs = join(this.rootDir, candidateRel)
-        const existingThumb = await lstat(candidateAbs).catch(() => null)
-        if (existingThumb) {
-          thumbRelPath = candidateRel
-        } else {
-          try {
-            const thumbBuffer = this.media.thumbnail(buffer, 480)
-            if (thumbBuffer && thumbBuffer.length > 0) {
-              await mkdir(join(this.thumbsDir, prefix), { recursive: true, mode: 0o700 })
-              await writeFileAtomic(candidateAbs, thumbBuffer)
-              thumbRelPath = candidateRel
-            }
-          } catch {
-            thumbRelPath = null
-          }
-        }
-      }
-
-      const now = new Date().toISOString()
       const fileName = basename(sourcePath)
       const stem = basename(sourcePath, extname(sourcePath)).trim() || fileName
-      const assetId = `asset-${randomUUID()}`
-
-      db.exec('BEGIN;')
-      try {
-        db.prepare(`
-          INSERT INTO assets (
-            id, name, sha256, ext, mime, format, byte_size, width, height,
-            storage_rel_path, thumb_rel_path, inbox, source, original_filename, rights, created_at, updated_at, trashed_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unknown', ?, ?, NULL)
-        `).run(
-          assetId, stem, hash, info.ext, info.mime, info.format, buffer.length,
-          dimensions.width, dimensions.height, storageRelPath, thumbRelPath,
-          inbox ? 1 : 0, `本地导入 · ${fileName}`, fileName, now, now,
-        )
-        if (validFolderId) {
-          db.prepare('INSERT OR IGNORE INTO asset_folders (asset_id, folder_id) VALUES (?, ?)').run(assetId, validFolderId)
-        }
-        db.exec('COMMIT;')
-        importedIds.push(assetId)
-      } catch (error) {
-        db.exec('ROLLBACK;')
-        throw error
-      }
+      const record = await this.importBufferRecord({
+        buffer,
+        info,
+        name: stem,
+        originalFilename: fileName,
+        source: `本地导入 · ${fileName}`,
+        inbox,
+        folderIds: validFolderId ? [validFolderId] : [],
+      })
+      importedIds.push(record.assetId)
     }
 
     const library = this.readSnapshot()
@@ -385,34 +522,6 @@ export class AssetStore {
     const buffer = Buffer.from(match[2]!, 'base64')
     if (buffer.length <= 0 || buffer.length > MAX_IMPORT_BYTES) return failure('INVALID_ARGUMENT', '图片体积超出限制。')
 
-    const hash = sha256Hex(buffer)
-    const prefix = hash.slice(0, 2)
-    const storageRelPath = `objects/${prefix}/${hash}.${info.ext}`
-    const storageAbsPath = join(this.rootDir, storageRelPath)
-    await mkdir(join(this.objectsDir, prefix), { recursive: true, mode: 0o700 })
-    const existingBlob = await lstat(storageAbsPath).catch(() => null)
-    if (!existingBlob) await writeFileAtomic(storageAbsPath, buffer)
-
-    const dimensions = parseImageDimensions(buffer, info.ext) ?? this.media.inspect?.(buffer) ?? { width: 0, height: 0 }
-    let thumbRelPath: string | null = null
-    if (info.raster && this.media.thumbnail) {
-      const candidateRel = `thumbs/${prefix}/${hash}.jpg`
-      const candidateAbs = join(this.rootDir, candidateRel)
-      const existingThumb = await lstat(candidateAbs).catch(() => null)
-      if (existingThumb) {
-        thumbRelPath = candidateRel
-      } else {
-        try {
-          const thumbBuffer = this.media.thumbnail(buffer, 480)
-          if (thumbBuffer && thumbBuffer.length > 0) {
-            await mkdir(join(this.thumbsDir, prefix), { recursive: true, mode: 0o700 })
-            await writeFileAtomic(candidateAbs, thumbBuffer)
-            thumbRelPath = candidateRel
-          }
-        } catch { thumbRelPath = null }
-      }
-    }
-
     let validFolderId: string | null = null
     if (input.folderId) {
       const exists = db.prepare('SELECT id FROM folders WHERE id = ?').get(input.folderId) as { id: string } | undefined
@@ -420,35 +529,26 @@ export class AssetStore {
     }
 
     const now = new Date().toISOString()
-    const assetId = `asset-${randomUUID()}`
     const name = input.name?.trim() || `白板图片 ${now.slice(11, 19).replace(/:/g, '')}`
     const source = input.source?.trim() || '白板粘贴导入'
     const inbox = input.inbox ?? true
 
-    db.exec('BEGIN;')
     try {
-      db.prepare(`
-        INSERT INTO assets (
-          id, name, sha256, ext, mime, format, byte_size, width, height,
-          storage_rel_path, thumb_rel_path, inbox, source, original_filename, rights, created_at, updated_at, trashed_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unknown', ?, ?, NULL)
-      `).run(
-        assetId, name, hash, info.ext, info.mime, info.format, buffer.length,
-        dimensions.width, dimensions.height, storageRelPath, thumbRelPath,
-        inbox ? 1 : 0, source, `${name}.${info.ext}`, now, now,
-      )
-      if (validFolderId) {
-        db.prepare('INSERT OR IGNORE INTO asset_folders (asset_id, folder_id) VALUES (?, ?)').run(assetId, validFolderId)
-      }
-      db.exec('COMMIT;')
+      const record = await this.importBufferRecord({
+        buffer,
+        info,
+        name,
+        originalFilename: `${name}.${info.ext}`,
+        source,
+        inbox,
+        folderIds: validFolderId ? [validFolderId] : [],
+      })
+      const library = this.readSnapshot()
+      const asset = library.assets.find(a => a.id === record.assetId)!
+      return { ok: true, value: { asset, library } }
     } catch {
-      db.exec('ROLLBACK;')
       return failure('WRITE_FAILED', '保存白板粘贴图片失败。')
     }
-
-    const library = this.readSnapshot()
-    const asset = library.assets.find(a => a.id === assetId)!
-    return { ok: true, value: { asset, library } }
   }
 
   updateAsset(input: UpdateAssetInput): Result<LibrarySnapshot> {
@@ -697,6 +797,73 @@ export class AssetStore {
     } catch {
       return originalPath
     }
+  }
+
+  prepareNativeDrag(ids: string[], stagingRoot: string): { files: string[]; iconPath: string | null } | null {
+    if (!this.db) return null
+    const uniqueIds = [...new Set(ids)]
+    if (!uniqueIds.length) return null
+
+    let rootReal: string
+    try {
+      rootReal = realpathSync(this.rootDir)
+    } catch {
+      return null
+    }
+
+    // 清理超过 10 分钟的旧拖放暂存目录
+    try {
+      const cutoff = Date.now() - 10 * 60 * 1000
+      for (const entry of readdirSync(stagingRoot, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue
+        const target = join(stagingRoot, entry.name)
+        const stat = statSync(target)
+        if (stat.mtimeMs < cutoff) rmSync(target, { recursive: true, force: true })
+      }
+    } catch { /* stagingRoot 尚未建立时忽略 */ }
+
+    const query = this.db.prepare('SELECT id, name, ext, storage_rel_path, thumb_rel_path FROM assets WHERE id = ? AND trashed_at IS NULL')
+    const batchDir = join(stagingRoot, randomUUID())
+    const files: string[] = []
+    const usedNames = new Map<string, number>()
+    let iconPath: string | null = null
+
+    for (const id of uniqueIds) {
+      const row = query.get(id) as { id: string; name: string; ext: string; storage_rel_path: string; thumb_rel_path: string | null } | undefined
+      if (!row) continue
+      let sourceAbs: string
+      try {
+        sourceAbs = realpathSync(resolve(this.rootDir, row.storage_rel_path))
+      } catch {
+        continue
+      }
+      if (!sourceAbs.startsWith(`${rootReal}/`)) continue
+
+      if (!files.length) mkdirSync(batchDir, { recursive: true, mode: 0o700 })
+
+      const stem = sanitizeDragFilename(row.name, row.id)
+      const count = usedNames.get(`${stem}.${row.ext}`) ?? 0
+      usedNames.set(`${stem}.${row.ext}`, count + 1)
+      const fileName = count > 0 ? `${stem} (${count + 1}).${row.ext}` : `${stem}.${row.ext}`
+      const destAbs = join(batchDir, fileName)
+      copyFileSync(sourceAbs, destAbs)
+      files.push(destAbs)
+
+      if (!iconPath && row.thumb_rel_path) {
+        try {
+          const thumbAbs = realpathSync(resolve(this.rootDir, row.thumb_rel_path))
+          if (thumbAbs.startsWith(`${rootReal}/`)) iconPath = thumbAbs
+        } catch { /* fallback below */ }
+      }
+      if (!iconPath) iconPath = sourceAbs
+    }
+
+    return files.length ? { files, iconPath } : null
+  }
+
+  async importEagleLibrary(eagleDir: string): Promise<Result<EagleImportSummary>> {
+    this.requireDb()
+    return runEagleImport(eagleDir, this)
   }
 
   async createBackup(destinationParentDir: string): Promise<Result<BackupSummary>> {

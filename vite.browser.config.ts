@@ -9,10 +9,12 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
+const port = Number(process.env.BROWSER_PREVIEW_PORT) || 5174
+
 export default defineConfig({
   root: fileURLToPath(new URL('./src/renderer', import.meta.url)),
   resolve: { alias: { '@': fileURLToPath(new URL('./src/renderer/src', import.meta.url)) } },
   plugins: [react(), tailwindcss()],
   define: { 'import.meta.env.VITE_BROWSER_PREVIEW': JSON.stringify('true'), 'process.env.IS_PREACT': JSON.stringify('false') },
-  server: { host: '127.0.0.1', port: 5174, strictPort: true },
+  server: { host: '127.0.0.1', port, strictPort: true },
 })

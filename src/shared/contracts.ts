@@ -102,6 +102,14 @@ export const saveBoardSceneSchema = z.object({
   id: safeIdSchema,
   elements: z.array(z.record(z.string(), z.unknown())).max(5000),
 }).strict()
+export const startAssetDragSchema = z.object({
+  ids: z.array(safeIdSchema).min(1).max(32),
+}).strict()
+export const importFilePathsSchema = z.object({
+  paths: z.array(z.string().min(1).max(4096)).min(1).max(256),
+  folderId: safeIdSchema.nullable().optional(),
+  inbox: z.boolean().optional(),
+}).strict()
 
 export type Purpose = z.infer<typeof purposeSchema>
 export type PaneId = z.infer<typeof paneIdSchema>
@@ -148,6 +156,14 @@ export type LibrarySnapshot = {
   libraryPath: string
 }
 export type ImportSummary = { imported: LibraryAsset[]; skipped: number; library: LibrarySnapshot }
+export type EagleImportSummary = {
+  imported: number
+  deduplicated: number
+  skipped: number
+  foldersCreated: number
+  tagsLinked: number
+  library: LibrarySnapshot
+}
 export type BackupSummary = { backupPath: string; assetCount: number; fileCount: number }
 export type UpdateAssetInput = z.infer<typeof updateAssetSchema>
 export type BatchAssetsInput = z.infer<typeof batchAssetsSchema>
@@ -156,6 +172,8 @@ export type ImportImageDataInput = z.infer<typeof importImageDataSchema>
 export type CreateBoardInput = z.infer<typeof createBoardSchema>
 export type RenameBoardInput = z.infer<typeof renameBoardSchema>
 export type SaveBoardSceneInput = z.infer<typeof saveBoardSceneSchema>
+export type StartAssetDragInput = z.infer<typeof startAssetDragSchema>
+export type ImportFilePathsInput = z.infer<typeof importFilePathsSchema>
 export type ErrorCode = 'INVALID_ARGUMENT' | 'FORBIDDEN' | 'READ_FAILED' | 'WRITE_FAILED' | 'UNSUPPORTED_VERSION'
 export type Result<T> = { ok: true; value: T } | { ok: false; error: { code: ErrorCode; message: string } }
 export type Health = { platform: string; arch: string; electron: string; chromium: string; node: string; sandbox: boolean }
@@ -165,7 +183,11 @@ export type DesktopAPI = {
   saveWorkspace: (workspace: Workspace) => Promise<Result<null>>
   readLibrary: () => Promise<Result<LibrarySnapshot>>
   importAssets: (options?: ImportOptions) => Promise<Result<ImportSummary | null>>
+  importDroppedFiles: (files: File[], options?: ImportOptions) => Promise<Result<ImportSummary | null>>
+  importClipboard: (options?: ImportOptions) => Promise<Result<ImportSummary | null>>
   importImageData: (input: ImportImageDataInput) => Promise<Result<{ asset: LibraryAsset; library: LibrarySnapshot }>>
+  importEagleLibrary: () => Promise<Result<EagleImportSummary | null>>
+  startAssetDrag: (ids: string[]) => void
   updateAsset: (input: UpdateAssetInput) => Promise<Result<LibrarySnapshot>>
   batchAssets: (input: BatchAssetsInput) => Promise<Result<LibrarySnapshot>>
   createFolder: (name: string) => Promise<Result<LibrarySnapshot>>
@@ -184,7 +206,11 @@ export const channels = Object.freeze({
   saveWorkspace: 'workbench:save-workspace',
   readLibrary: 'workbench:read-library',
   importAssets: 'workbench:import-assets',
+  importFilePaths: 'workbench:import-file-paths',
+  importClipboard: 'workbench:import-clipboard',
   importImageData: 'workbench:import-image-data',
+  importEagleLibrary: 'workbench:import-eagle-library',
+  startAssetDrag: 'workbench:start-asset-drag',
   updateAsset: 'workbench:update-asset',
   batchAssets: 'workbench:batch-assets',
   createFolder: 'workbench:create-folder',

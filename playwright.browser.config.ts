@@ -6,10 +6,13 @@
  */
 import { defineConfig } from '@playwright/test'
 
+const port = Number(process.env.BROWSER_PREVIEW_PORT) || 5174
+const url = `http://127.0.0.1:${port}`
+
 export default defineConfig({
   testDir: './tests', testMatch: '**/*.browser.ts', workers: 1,
   timeout: 30_000, expect: { timeout: 5_000 }, reporter: 'list',
   outputDir: 'test-results/browser',
-  use: { channel: 'chrome', headless: true, baseURL: 'http://127.0.0.1:5174', viewport: { width: 1440, height: 900 }, screenshot: 'only-on-failure' },
-  webServer: { command: 'pnpm dev:web', url: 'http://127.0.0.1:5174', reuseExistingServer: true },
+  use: { channel: 'chrome', headless: true, baseURL: url, viewport: { width: 1440, height: 900 }, screenshot: 'only-on-failure' },
+  webServer: { command: 'pnpm dev:web', url, reuseExistingServer: !process.env.BROWSER_PREVIEW_PORT },
 })

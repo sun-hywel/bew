@@ -214,22 +214,22 @@ export function Workspace() {
 
       {w.notice && (
         <div
-          className="fixed bottom-5 right-5 z-60 flex max-w-[calc(100vw-48px)] items-center gap-2 rounded-lg border border-kumo-line bg-kumo-base px-3 py-2 text-xs text-kumo-default shadow-lg"
+          className="fixed top-[92px] right-5 z-60 flex max-w-[min(420px,calc(100vw-48px))] items-center gap-2 rounded-lg border border-kumo-line bg-kumo-base px-3 py-2 text-xs text-kumo-default shadow-lg"
           role="status"
         >
-          <Check size={15} className="text-kumo-success" />
-          <span>{w.notice}</span>
+          <Check size={15} className="shrink-0 text-kumo-success" />
+          <span className="min-w-0 leading-snug">{w.notice}</span>
           <IconButton label="关闭提示" icon={X} size="xs" onClick={() => w.setNotice('')} />
         </div>
       )}
 
       {w.saveState === 'failed' && (
         <div
-          className="fixed bottom-[74px] right-5 z-60 flex max-w-[calc(100vw-48px)] items-center gap-2 rounded-lg border border-kumo-danger/40 bg-kumo-base px-3 py-2 text-xs text-kumo-danger shadow-lg"
+          className="fixed top-[142px] right-5 z-60 flex max-w-[min(420px,calc(100vw-48px))] items-center gap-2 rounded-lg border border-kumo-danger/40 bg-kumo-base px-3 py-2 text-xs text-kumo-danger shadow-lg"
           role="alert"
         >
-          <CircleAlert size={15} />
-          <span>{w.saveError}</span>
+          <CircleAlert size={15} className="shrink-0" />
+          <span className="min-w-0 leading-snug">{w.saveError}</span>
           <Button size="sm" variant="outline" onClick={() => w.setWorkspace(v => ({ ...v }))}>重试保存</Button>
         </div>
       )}

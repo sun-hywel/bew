@@ -6,13 +6,13 @@ Workspace.tsx: 桌面主壳与空间装配层，承载标题栏、双栏分隔�
 Sidebar.tsx: 稳定左导航，呈现快捷入口、文件夹 CRUD、智能文件夹、画板与标签分组
 TabBar.tsx: 顶部工作区标签条，支持键盘导航、分栏状态提示、关闭及拖入新开标签
 Pane.tsx: 单窗格容器，计算当前上下文标题与可见结果计数并分发视图
-PaneToolbar.tsx: 窗格单行工具栏，集成 Kumo Tabs 视图切换、按需搜索、用途筛选、导入与属性开关
-AssetView.tsx: 素材网格/列表视图与 BoardHome，负责单击预览、角标多选、详情入口与拖放归类
-AssetBatchBar.tsx: 素材多选底部工具栏，承载批量标签、移动文件夹、加入画板、待整理与回收站操作
+PaneToolbar.tsx: 窗格单行工具栏，集成 Kumo Tabs 视图切换、Toolbar 操作组（搜索筛选、导入、属性、Eagle 迁库与更多操作）
+AssetView.tsx: 素材网格/列表视图与 BoardHome，负责单击预览、角标多选、Finder 拖入导入、⌥ 原生外拖及详情入口
+AssetBatchBar.tsx: 素材多选底部工具栏，承载批量标签、移动文件夹、加入画板、原生拖出、待整理与回收站操作
 AssetPreview.tsx: 大图预览主体，复用全局唯一属性检查器并支持左右帧切换
-Canvas.tsx: Excalidraw 生产白板画布，支持本地受管图片渲染、跨栏拖放与防抖持久化
-Inspector.tsx: 全局唯一属性检查器，跟随焦点窗格或大图预览，名称与用途编辑绑定素材 ID
-Overlays.tsx: 模态预览、工作空间设置、设计系统展示页及可拖动搜索/插入浮窗
+Canvas.tsx: Excalidraw 生产白板画布，支持本地受管图片渲染、跨栏/外部文件拖放与防抖持久化
+Inspector.tsx: 全局唯一属性检查器，跟随焦点窗格或大图预览，名称与用途编辑绑定素材 ID 并支持单图原生拖出
+Overlays.tsx: 模态预览、工作空间设置（含备份恢复与 Eagle 迁库）、设计系统展示页及可拖动搜索/插入浮窗
 InteractionSettings.tsx: 浏览与多选交互偏好设置表单，采用 Kumo Switch 与 Button，支持恢复默认
 SplitDropPreview.tsx: Arc 式分屏边缘吸附半屏预览与窄窗拦截提示层
 DesignSystem.tsx: 应用内设计系统展示容器，组合 foundations/catalog/examples/documentation 展示 Kumo UI

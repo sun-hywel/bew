@@ -84,3 +84,11 @@ export function canAcceptAssetDrop(context: PaneContext): boolean {
   if (context.module === 'workbench') return context.resourceId !== null
   return context.resourceId !== null || context.query.startsWith('#') || context.purpose !== 'all'
 }
+
+export function isExternalFileDrag(event: { dataTransfer: DataTransfer }): boolean {
+  return (
+    event.dataTransfer.types.includes('Files') &&
+    !event.dataTransfer.types.includes(ASSET_DRAG) &&
+    !event.dataTransfer.types.includes(NAV_DRAG)
+  )
+}

@@ -10,7 +10,7 @@ import { Badge, Button, DropdownMenu, LayerCard, Table } from '@cloudflare/kumo'
 import type { PaneId } from '../../../shared/contracts'
 import { visibleAssets, type DemoAsset } from '../../../shared/demo'
 import { useWorkbench } from '../hooks/useWorkbench'
-import { ASSET_DRAG, attachAssetDragGhost, canAcceptAssetDrop, getAssetDragSourcePane, parseAssetDrag, setAssetDragSourcePane } from '../lib/drag'
+import { ASSET_DRAG, attachAssetDragGhost, canAcceptAssetDrop, getAssetDragSourcePane, isExternalFileDrag, parseAssetDrag, setAssetDragSourcePane } from '../lib/drag'
 import { describeContextTitle } from '../lib/context-display'
 import { cn } from '../lib/utils'
 import { EmptyState } from './controls'
@@ -115,6 +115,7 @@ export function AssetView({ pane }: { pane: PaneId }) {
   const [dropOver, setDropOver] = useState(false)
   const key = `${c.module}:${c.resourceId}:${c.view}`
   const acceptsDrop = canAcceptAssetDrop(c)
+  const acceptsExternal = w.persistentLibrary && c.module !== 'trash'
   const dropTargetKey = acceptsDrop ? `asset-view:${pane}` : undefined
   const dropTargetLabel = describeContextTitle(c, w.content.boards, w.content.folders, { tagPrefix: false })
   const transferHover = Boolean(dropTargetKey && w.assetTransfer?.targetKey === dropTargetKey)
@@ -152,8 +153,14 @@ export function AssetView({ pane }: { pane: PaneId }) {
   }
 
   function drag(event: DragEvent, id: string) {
-    setAssetDragSourcePane(pane)
     const ids = c.selected.includes(id) ? c.selected : [id]
+    if (event.altKey && w.persistentLibrary && c.module !== 'trash') {
+      event.preventDefault()
+      setAssetDragSourcePane(null)
+      w.startNativeDrag(ids)
+      return
+    }
+    setAssetDragSourcePane(pane)
     event.dataTransfer.setData(ASSET_DRAG, JSON.stringify(ids))
     event.dataTransfer.effectAllowed = 'copy'
     const current = w.content.assets.find(a => a.id === id)
@@ -248,7 +255,11 @@ export function AssetView({ pane }: { pane: PaneId }) {
             : 'asset-image block h-[168px] w-full overflow-hidden rounded-lg border border-kumo-hairline bg-kumo-recessed focus-visible:outline-2 focus-visible:outline-kumo-focus',
         )}
         aria-label={`${selecting ? '切换选择' : '预览'} ${asset.name}`}
-        title={selecting ? '点击加减选择 · 双击放大' : '点击放大'}
+        title={
+          w.persistentLibrary
+            ? `${selecting ? '点击加减选择 · 双击放大' : '点击放大'} · ⌥ 拖拽到外部软件`
+            : selecting ? '点击加减选择 · 双击放大' : '点击放大'
+        }
         onClick={event => activate(event, asset.id)}
         onDoubleClick={event => {
           if (!event.metaKey && !event.ctrlKey && !event.shiftKey) w.preview(pane, asset.id)
@@ -320,17 +331,36 @@ export function AssetView({ pane }: { pane: PaneId }) {
         data-asset-drop-label={dropTargetKey ? dropTargetLabel : undefined}
         data-asset-drop-context={acceptsDrop ? JSON.stringify(c) : undefined}
         onScroll={saveScroll}
-        onDragOver={acceptsDrop ? event => {
-          if (!event.dataTransfer.types.includes(ASSET_DRAG) || getAssetDragSourcePane() === pane) return
+        onDragOver={acceptsDrop || acceptsExternal ? event => {
+          if (acceptsExternal && isExternalFileDrag(event)) {
+            event.preventDefault()
+            event.dataTransfer.dropEffect = 'copy'
+            setDropOver(true)
+            return
+          }
+          if (!acceptsDrop || !event.dataTransfer.types.includes(ASSET_DRAG) || getAssetDragSourcePane() === pane) return
           event.preventDefault()
           event.dataTransfer.dropEffect = 'copy'
           setDropOver(true)
         } : undefined}
-        onDragLeave={acceptsDrop ? event => {
+        onDragLeave={acceptsDrop || acceptsExternal ? event => {
           if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropOver(false)
         } : undefined}
-        onDrop={acceptsDrop ? event => {
-          if (!event.dataTransfer.types.includes(ASSET_DRAG) || getAssetDragSourcePane() === pane) return
+        onDrop={acceptsDrop || acceptsExternal ? event => {
+          if (acceptsExternal && isExternalFileDrag(event)) {
+            event.preventDefault()
+            setDropOver(false)
+            const files = Array.from(event.dataTransfer.files)
+            if (!files.length) return
+            const folderId = c.module === 'library' ? c.resourceId : null
+            void w.importDroppedFiles(files, { folderId, inbox: true }).then(imported => {
+              if (c.module === 'workbench' && c.resourceId && imported.length) {
+                w.addToBoard(pane, c.resourceId, imported.map(a => a.id))
+              }
+            })
+            return
+          }
+          if (!acceptsDrop || !event.dataTransfer.types.includes(ASSET_DRAG) || getAssetDragSourcePane() === pane) return
           event.preventDefault()
           setDropOver(false)
           const ids = parseAssetDrag(event)

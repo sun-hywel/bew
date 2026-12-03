@@ -80,6 +80,52 @@ export function useLibraryActions(deps: UseLibraryActionsDeps) {
       : `未导入任何图片${skipped ? `（跳过 ${skipped} 项不支持或不可读文件）` : ''}`)
   }
 
+  async function importDroppedFiles(files: File[], options?: ImportOptions): Promise<LibraryAsset[]> {
+    if (!persistentLibrary) { setNotice('网页预览不支持本机拖入导入，请在桌面应用中操作'); return [] }
+    const result = await window.desktop!.importDroppedFiles(files, options)
+    if (!result.ok) { setNotice(result.error.message); return [] }
+    if (!result.value) return []
+    syncLibrary(result.value.library)
+    const { imported, skipped } = result.value
+    setNotice(imported.length
+      ? `已拖入导入 ${imported.length} 张图片到受管素材库${skipped ? `（跳过 ${skipped} 项）` : ''}；原文件未改动`
+      : `未导入任何图片${skipped ? `（跳过 ${skipped} 项不支持或不可读文件）` : ''}`)
+    return imported
+  }
+
+  async function importClipboard(options?: ImportOptions): Promise<LibraryAsset[]> {
+    if (!persistentLibrary) { setNotice('网页预览不支持读取系统剪贴板文件路径'); return [] }
+    const result = await window.desktop!.importClipboard(options)
+    if (!result.ok) { setNotice(result.error.message); return [] }
+    if (!result.value) return []
+    syncLibrary(result.value.library)
+    const { imported, skipped } = result.value
+    if (imported.length) {
+      setNotice(`已从剪贴板导入 ${imported.length} 张图片到受管素材库${skipped ? `（跳过 ${skipped} 项）` : ''}`)
+    } else if (skipped) {
+      setNotice(`剪贴板中无可导入的图片（跳过 ${skipped} 项）`)
+    }
+    return imported
+  }
+
+  async function importEagleLibrary(): Promise<boolean> {
+    if (!persistentLibrary) { setNotice('网页预览不支持 Eagle 迁库，请在桌面应用中操作'); return false }
+    const result = await window.desktop!.importEagleLibrary()
+    if (!result.ok) { setNotice(result.error.message); return false }
+    if (!result.value) return false
+    syncLibrary(result.value.library)
+    const { imported, deduplicated, foldersCreated, skipped } = result.value
+    setNotice(`Eagle 迁库完成：导入 ${imported} 项、去重 ${deduplicated} 项、新建 ${foldersCreated} 个文件夹${skipped ? `、跳过 ${skipped} 项` : ''}；原目录未改动`)
+    return true
+  }
+
+  function startNativeDrag(ids: string[]) {
+    if (!persistentLibrary) { setNotice('原生外拖到设计软件仅支持桌面应用'); return }
+    const unique = [...new Set(ids)].filter(id => contentRef.current.assets.some(a => a.id === id && !a.trashedAt))
+    if (!unique.length) return
+    window.desktop!.startAssetDrag(unique)
+  }
+
   async function importImageData(input: ImportImageDataInput): Promise<LibraryAsset | null> {
     if (persistentLibrary) {
       const result = await window.desktop!.importImageData(input)
@@ -439,7 +485,8 @@ export function useLibraryActions(deps: UseLibraryActionsDeps) {
   }
 
   return {
-    importAssets, importImageData, updateAsset, createFolder, renameFolder, deleteFolder,
+    importAssets, importDroppedFiles, importClipboard, importImageData, importEagleLibrary, startNativeDrag,
+    updateAsset, createFolder, renameFolder, deleteFolder,
     createBoard, renameBoard, deleteBoard, saveBoardScene,
     backupLibrary, restoreLibrary, organizeSelected, trashSelected,
     restoreSelected, purgeSelected, completeInbox, dropAssetsToContext,

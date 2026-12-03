@@ -5,8 +5,8 @@
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { useState } from 'react'
-import { Check, CheckCheck, FolderInput, Plus, RotateCcw, SquareArrowOutUpRight, Tags, Trash2, X } from 'lucide-react'
-import { Button, Dialog, DropdownMenu, Input } from '@cloudflare/kumo'
+import { Check, CheckCheck, ExternalLink, FolderInput, Plus, RotateCcw, SquareArrowOutUpRight, Tags, Trash2, X } from 'lucide-react'
+import { Button, Dialog, DropdownMenu, Input, Tooltip } from '@cloudflare/kumo'
 import type { PaneId } from '../../../shared/contracts'
 import { useWorkbench } from '../hooks/useWorkbench'
 import { IconButton } from './controls'
@@ -137,6 +137,28 @@ export function AssetBatchBar({ pane }: { pane: PaneId }) {
                 </DropdownMenu.Group>
               </DropdownMenu.Content>
             </DropdownMenu>
+
+            {w.persistentLibrary && (
+              <Tooltip
+                content="拖到 Figma / Finder 等外部应用（也可 ⌥ + 拖拽图片）"
+                side="top"
+                render={
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="cursor-grab active:cursor-grabbing"
+                    aria-label="拖出到设计软件"
+                    draggable
+                    onDragStart={event => {
+                      event.preventDefault()
+                      w.startNativeDrag(c.selected)
+                    }}
+                  >
+                    <ExternalLink size={13} className="mr-1" /><span>拖出</span>
+                  </Button>
+                }
+              />
+            )}
 
             {c.module === 'inbox' && (
               <Button size="sm" variant="primary" onClick={() => w.completeInbox(pane)}>

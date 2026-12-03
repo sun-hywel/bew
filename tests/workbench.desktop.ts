@@ -50,8 +50,10 @@ test('真实 IPC、操作系统沙箱、非法载荷和来源/路径拒绝', asy
   expect(health.keys.sort()).toEqual([
     'backupLibrary', 'batchAssets', 'createBoard', 'createFolder',
     'deleteBoard', 'deleteFolder', 'health', 'importAssets',
+    'importClipboard', 'importDroppedFiles', 'importEagleLibrary',
     'importImageData', 'readLibrary', 'readWorkspace', 'renameBoard',
-    'renameFolder', 'restoreLibrary', 'saveBoardScene', 'saveWorkspace', 'updateAsset',
+    'renameFolder', 'restoreLibrary', 'saveBoardScene', 'saveWorkspace',
+    'startAssetDrag', 'updateAsset',
   ])
   const invalid = await page.evaluate(async () => window.desktop!.saveWorkspace({ path: '/etc/passwd' } as never))
   expect(invalid.ok).toBe(false)
@@ -157,7 +159,8 @@ test('Base UI 菜单键盘、页签漫游、提示与弹窗焦点返回', async 
   await expect(page.getByRole('button', { name: '参考', exact: true })).toBeFocused()
   const more = page.getByRole('button', { name: '窗格更多操作', exact: true })
   await more.focus(); await page.keyboard.press('ArrowDown')
-  await expect(page.getByRole('menuitem', { name: 'Eagle 迁库 / 原生外拖：阶段 4', exact: true })).toHaveAttribute('aria-disabled', 'true')
+  await expect(page.getByRole('menuitem', { name: '从 Eagle 迁库…', exact: true })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: '打包 / 签名公证：阶段 5', exact: true })).toHaveAttribute('aria-disabled', 'true')
   await expect(page.getByRole('menuitem', { name: '在另一栏打开', exact: true })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(page.getByTestId('pane-right')).toBeVisible()

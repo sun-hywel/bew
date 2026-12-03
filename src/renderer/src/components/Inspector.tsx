@@ -5,8 +5,8 @@
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { useEffect, useRef, useState } from 'react'
-import { Check, Undo2, X } from 'lucide-react'
-import { Badge, Button, Input } from '@cloudflare/kumo'
+import { Check, ExternalLink, Undo2, X } from 'lucide-react'
+import { Badge, Button, Input, Tooltip } from '@cloudflare/kumo'
 import type { DemoAsset } from '../../../shared/demo'
 import { useWorkbench } from '../hooks/useWorkbench'
 import { cn } from '../lib/utils'
@@ -98,6 +98,31 @@ export function Inspector({ embedded = false }: { embedded?: boolean }) {
                   : <span className="text-xs text-kumo-inactive">暂无标签</span>}
               </div>
             </div>
+            {w.persistentLibrary && !asset.trashedAt && (
+              <div className="flex flex-col gap-1.5">
+                <Tooltip
+                  content="按住此按钮拖进 Figma、Finder 或其他设计软件"
+                  side="top"
+                  render={
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="w-full cursor-grab justify-center gap-1.5 active:cursor-grabbing"
+                      aria-label="拖出到外部应用"
+                      draggable
+                      onDragStart={event => {
+                        event.preventDefault()
+                        w.startNativeDrag([asset.id])
+                      }}
+                    >
+                      <ExternalLink size={13} />
+                      <span>拖出到外部应用</span>
+                    </Button>
+                  }
+                />
+                <span className="text-[11px] text-kumo-subtle">提示：也可在网格中按住 ⌥ 直接拖图片。</span>
+              </div>
+            )}
             <p className="border-t border-kumo-hairline pt-3 text-[11px] leading-relaxed text-kumo-subtle">
               {w.persistentLibrary ? '资料已保存到本地 SQLite 素材库。' : '演示资料编辑仅本次运行。'}
             </p>

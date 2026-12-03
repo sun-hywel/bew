@@ -4,8 +4,8 @@
  * [POS]: main 进程生命周期入口；preload 是唯一向 renderer 暴露能力的桥接层。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, protocol, session } from 'electron'
-import { readdir, realpath, open } from 'node:fs/promises'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, protocol, session } from 'electron'
+import { readdir, realpath, rm, open } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -16,19 +16,21 @@ import {
   createBoardSchema,
   failure,
   folderNameSchema,
+  importFilePathsSchema,
   importImageDataSchema,
   importOptionsSchema,
   renameBoardSchema,
   renameFolderSchema,
   safeIdSchema,
   saveBoardSceneSchema,
+  startAssetDragSchema,
   updateAssetSchema,
   workspaceSchema,
   type Result,
 } from '../shared/contracts'
 import { contentSecurityPolicy, isTrustedDocument, mediaKey, resourceKey } from './security'
 import { SessionStore } from './session-store'
-import { AssetStore } from './asset-store'
+import { AssetStore, collectImagePaths } from './asset-store'
 import { SUPPORTED_IMAGE_EXTENSIONS } from './image-meta'
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'workbench', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }])
@@ -57,6 +59,76 @@ const assetStore = new AssetStore(join(app.getPath('userData'), 'library'), {
 })
 let libraryReady: Promise<Result<unknown>> | null = null
 const ensureLibrary = () => (libraryReady ??= assetStore.init())
+const dragStagingDir = join(app.getPath('userData'), 'drag-staging')
+const FALLBACK_DRAG_ICON = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+
+function decodeXmlEntities(value: string): string {
+  return value
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+}
+
+async function readClipboardPayload(): Promise<{ filePaths: string[]; imageDataUrl: string | null }> {
+  const filePaths: string[] = []
+  let imageDataUrl: string | null = null
+  const items = await clipboard.read().catch(() => [])
+  for (const item of items) {
+    if (item.types.includes('text/uri-list')) {
+      try {
+        const text = await (await item.getType('text/uri-list')).text()
+        for (const line of text.split(/\r?\n/)) {
+          const trimmed = line.trim()
+          if (trimmed.startsWith('file://')) filePaths.push(fileURLToPath(trimmed))
+        }
+      } catch { /* ignore */ }
+    }
+    const nsFilesType = item.types.find(t => t.includes('NSFilenamesPboardType'))
+    if (!filePaths.length && nsFilesType) {
+      try {
+        const entry = await item.getType(nsFilesType)
+        if (entry instanceof Blob) {
+          const rawPlist = await entry.text()
+          if (rawPlist.includes('<plist') && rawPlist.includes('<string>')) {
+            const matches = [...rawPlist.matchAll(/<string>([^<]+)<\/string>/g)]
+            for (const m of matches) {
+              const p = decodeXmlEntities(m[1]!).trim()
+              if (p) filePaths.push(p)
+            }
+          }
+        }
+      } catch { /* ignore */ }
+    }
+    const fileUrlType = item.types.find(t => t.includes('public.file-url'))
+    if (!filePaths.length && fileUrlType) {
+      try {
+        const entry = await item.getType(fileUrlType)
+        if (entry instanceof Blob) {
+          const url = (await entry.text()).trim()
+          if (url.startsWith('file://')) filePaths.push(fileURLToPath(url))
+        }
+      } catch { /* ignore */ }
+    }
+    if (!imageDataUrl) {
+      const imageType = item.types.find(t => /^image\/(png|jpeg|jpg|webp|gif|bmp|svg\+xml)$/i.test(t))
+      if (imageType) {
+        try {
+          const blob = await item.getType(imageType)
+          if (blob instanceof Blob) {
+            const buf = Buffer.from(await blob.arrayBuffer())
+            if (buf.length > 0) {
+              const normalizedMime = imageType.toLowerCase() === 'image/jpg' ? 'image/jpeg' : imageType.toLowerCase()
+              imageDataUrl = `data:${normalizedMime};base64,${buf.toString('base64')}`
+            }
+          }
+        } catch { /* ignore */ }
+      }
+    }
+  }
+  return { filePaths, imageDataUrl }
+}
 let window: BrowserWindow | null = null
 let quitReady = false
 const devUrl = !app.isPackaged ? process.env.ELECTRON_RENDERER_URL : undefined
@@ -180,6 +252,66 @@ function registerIPC(): void {
       if (picked.canceled || !picked.filePaths.length) return { ok: true, value: null }
       return assetStore.importFiles(picked.filePaths, parsed.data)
     }],
+    [channels.importFilePaths, withLibraryInput(importFilePathsSchema, '拖入文件参数无效。', async data => {
+      const collected = await collectImagePaths(data.paths)
+      if (!collected.files.length) {
+        return { ok: true, value: { imported: [], skipped: collected.skipped, library: assetStore.readSnapshot() } }
+      }
+      const imported = await assetStore.importFiles(collected.files, { folderId: data.folderId, inbox: data.inbox })
+      if (!imported.ok) return imported
+      return {
+        ok: true,
+        value: {
+          ...imported.value,
+          skipped: imported.value.skipped + collected.skipped,
+        },
+      }
+    })],
+    [channels.importClipboard, async args => {
+      if (args.length > 1) return failure('INVALID_ARGUMENT', '剪贴板参数无效。')
+      const parsed = importOptionsSchema.safeParse(args[0] ?? {})
+      if (!parsed.success) return failure('INVALID_ARGUMENT', '剪贴板参数无效。')
+      const init = await ensureLibrary()
+      if (!init.ok) return init
+      const { filePaths, imageDataUrl } = await readClipboardPayload()
+      if (filePaths.length) {
+        const collected = await collectImagePaths(filePaths)
+        if (collected.files.length) {
+          const imported = await assetStore.importFiles(collected.files, parsed.data)
+          if (!imported.ok) return imported
+          return {
+            ok: true,
+            value: { ...imported.value, skipped: imported.value.skipped + collected.skipped },
+          }
+        }
+      }
+      if (!imageDataUrl) return { ok: true, value: null }
+      const now = new Date().toISOString().slice(11, 19).replace(/:/g, '')
+      const saved = await assetStore.importImageData({
+        dataUrl: imageDataUrl,
+        name: `剪贴板图片 ${now}`,
+        source: '剪贴板粘贴',
+        folderId: parsed.data.folderId,
+        inbox: parsed.data.inbox ?? true,
+      })
+      if (!saved.ok) return saved
+      return {
+        ok: true,
+        value: { imported: [saved.value.asset], skipped: 0, library: saved.value.library },
+      }
+    }],
+    [channels.importEagleLibrary, async args => {
+      if (args.length) return failure('INVALID_ARGUMENT', '迁库不接受参数。')
+      const init = await ensureLibrary()
+      if (!init.ok) return init
+      if (!window) return failure('READ_FAILED', '窗口不可用。')
+      const picked = await dialog.showOpenDialog(window, {
+        title: '选择 Eagle 素材库（.library 目录）',
+        properties: ['openDirectory'],
+      })
+      if (picked.canceled || !picked.filePaths[0]) return { ok: true, value: null }
+      return assetStore.importEagleLibrary(picked.filePaths[0])
+    }],
     [channels.importImageData, withLibraryInput(importImageDataSchema, '粘贴图片数据无效。', data => assetStore.importImageData(data))],
     [channels.updateAsset, withLibraryInput(updateAssetSchema, '素材更新参数无效。', data => assetStore.updateAsset(data))],
     [channels.batchAssets, withLibraryInput(batchAssetsSchema, '批量整理参数无效。', data => assetStore.batchAssets(data))],
@@ -224,6 +356,24 @@ function registerIPC(): void {
   for (const [channel, handler] of handlers) ipcMain.handle(channel, async (event, ...args: unknown[]) => {
     if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || !isTrustedDocument(event.senderFrame.url, devOrigin || undefined)) return failure('FORBIDDEN', '调用来源不受信任。')
     try { return await handler(args) } catch { return failure('READ_FAILED', '桌面操作失败，请重试。') }
+  })
+
+  ipcMain.on(channels.startAssetDrag, (event, raw: unknown) => {
+    if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || !isTrustedDocument(event.senderFrame.url, devOrigin || undefined)) return
+    const parsed = startAssetDragSchema.safeParse(raw)
+    if (!parsed.success) return
+    const prepared = assetStore.prepareNativeDrag(parsed.data.ids, dragStagingDir)
+    if (!prepared || !prepared.files.length) return
+    let icon = prepared.iconPath ? nativeImage.createFromPath(prepared.iconPath) : nativeImage.createEmpty()
+    if (icon.isEmpty()) {
+      icon = nativeImage.createFromDataURL(FALLBACK_DRAG_ICON)
+    } else {
+      const size = icon.getSize()
+      if (size.width > 64 || size.height > 64) {
+        icon = size.width >= size.height ? icon.resize({ width: 64 }) : icon.resize({ height: 64 })
+      }
+    }
+    event.sender.startDrag({ file: prepared.files[0]!, files: prepared.files, icon })
   })
 }
 
@@ -278,7 +428,10 @@ app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(
 app.on('before-quit', event => {
   if (quitReady) return
   event.preventDefault()
-  void store.flush().finally(() => { assetStore.close(); quitReady = true; app.quit() })
+  void Promise.all([
+    store.flush(),
+    rm(dragStagingDir, { recursive: true, force: true }).catch(() => undefined),
+  ]).finally(() => { assetStore.close(); quitReady = true; app.quit() })
 })
 
 }).catch(error => { console.error('桌面初始化失败', error); app.exit(1) })
