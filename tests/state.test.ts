@@ -6,9 +6,10 @@
  */
 import { describe, expect, it } from 'vitest'
 import { initialWorkspace, navigate, updateContext, toggleSplit, constrainWidth, dropContext, freshContext } from '../src/shared/workspace'
-import { workspaceSchema, contextSchema, defaultInteraction } from '../src/shared/contracts'
+import { workspaceSchema, contextSchema, defaultInteraction, defaultAssetFilters } from '../src/shared/contracts'
 import { contentReducer, insertAssets, type HistoryState } from '../src/shared/commands'
 import { seedContent, visibleAssets } from '../src/shared/demo'
+import { computeVirtualRange, gridColumnsForWidth } from '../src/renderer/src/hooks/useVirtualWindow'
 
 describe('独立窗格会话', () => {
   it('导航返回恢复筛选、选择、滚动、相机；不污染另一栏', () => {
@@ -70,19 +71,73 @@ describe('共享内容与资源域历史', () => {
     expect(visibleAssets(content, { ...freshContext('library'), query: '#光' })).toEqual([])
     expect(content.assets.slice(1)).toEqual(before.assets.slice(1))
   })
+  it('高级筛选支持比例、尺寸、格式、时间、无标签/未归类与排序', () => {
+    const content = seedContent()
+    const now = Date.parse('2026-12-04T12:00:00.000Z')
+    content.assets[0] = { ...content.assets[0]!, width: 2400, height: 1600, format: 'PNG', byteSize: 900_000, tags: [], folders: [], createdAt: '2026-12-04T08:00:00.000Z' }
+    content.assets[1] = { ...content.assets[1]!, width: 400, height: 700, format: 'WEBP', byteSize: 120_000, createdAt: '2026-12-01T08:00:00.000Z' }
+    content.assets[2] = { ...content.assets[2]!, width: 1000, height: 1000, format: 'JPEG', byteSize: 400_000, createdAt: '2026-11-10T08:00:00.000Z' }
 
+    const base = freshContext('library')
+    expect(visibleAssets(content, { ...base, filters: { ...defaultAssetFilters, orientation: 'portrait' } }, now).map(a => a.id)).toEqual([content.assets[1]!.id])
+    expect(visibleAssets(content, { ...base, filters: { ...defaultAssetFilters, orientation: 'square' } }, now).map(a => a.id)).toEqual([content.assets[2]!.id])
+    expect(visibleAssets(content, { ...base, filters: { ...defaultAssetFilters, size: 'large' } }, now).map(a => a.id)).toEqual([content.assets[0]!.id])
+    expect(visibleAssets(content, { ...base, filters: { ...defaultAssetFilters, size: 'small' } }, now).map(a => a.id)).toEqual([content.assets[1]!.id])
+    expect(visibleAssets(content, { ...base, filters: { ...defaultAssetFilters, format: 'WEBP' } }, now).map(a => a.id)).toEqual([content.assets[1]!.id])
+    expect(visibleAssets(content, { ...base, filters: { ...defaultAssetFilters, timeRange: 'today' } }, now).map(a => a.id)).toEqual([content.assets[0]!.id])
+    expect(visibleAssets(content, { ...base, filters: { ...defaultAssetFilters, timeRange: '7d' } }, now).map(a => a.id)).toEqual([content.assets[0]!.id, content.assets[1]!.id])
+    expect(visibleAssets(content, { ...base, filters: { ...defaultAssetFilters, untagged: true, unfiled: true } }, now).map(a => a.id)).toEqual([content.assets[0]!.id])
+
+    const byPixels = visibleAssets(content, { ...base, filters: { ...defaultAssetFilters, sortBy: 'pixels-desc' } }, now)
+    expect(byPixels[0]!.id).toBe(content.assets[0]!.id)
+    const bySize = visibleAssets(content, { ...base, filters: { ...defaultAssetFilters, sortBy: 'size-desc' } }, now)
+    expect(bySize[0]!.id).toBe(content.assets[0]!.id)
+  })
+})
+
+describe('虚拟窗口计算', () => {
+  it('按宽度映射列数并准确裁剪 0 行、少量行与 5000 行视口窗口', () => {
+    expect(gridColumnsForWidth(400)).toBe(2)
+    expect(gridColumnsForWidth(540)).toBe(3)
+    expect(gridColumnsForWidth(800)).toBe(4)
+    expect(gridColumnsForWidth(1100)).toBe(5)
+
+    expect(computeVirtualRange({ totalRows: 0, rowHeight: 246, scrollTop: 0, viewportHeight: 800, overscan: 3 }))
+      .toEqual({ startRow: 0, endRow: 0, totalHeight: 0, offsetTop: 0, bottomSpacer: 0 })
+
+    const small = computeVirtualRange({ totalRows: 3, rowHeight: 246, scrollTop: 0, viewportHeight: 900, overscan: 2 })
+    expect(small).toEqual({ startRow: 0, endRow: 3, totalHeight: 738, offsetTop: 0, bottomSpacer: 0 })
+
+    const large = computeVirtualRange({ totalRows: 5000, rowHeight: 246, scrollTop: 246 * 100, viewportHeight: 738, overscan: 2 })
+    expect(large.startRow).toBe(98)
+    expect(large.endRow).toBe(105)
+    expect(large.totalHeight).toBe(5000 * 246)
+    expect(large.offsetTop).toBe(98 * 246)
+    expect(large.bottomSpacer).toBe((5000 - 105) * 246)
+  })
 })
 
 describe('外来工作空间契约', () => {
-  it('旧 v1 补齐浏览默认值，拒绝无效偏好且初始对象互不污染', () => {
+  it('旧 v1 补齐浏览和筛选默认值，拒绝无效偏好且初始对象互不污染', () => {
     const { interaction, ...legacy } = initialWorkspace()
-    expect(workspaceSchema.parse(legacy).interaction).toEqual(defaultInteraction)
+    const legacyLeftWithoutFilters = { ...legacy.panes.left.current } as Record<string, unknown>
+    delete legacyLeftWithoutFilters.filters
+    const parsedLegacy = workspaceSchema.parse({
+      ...legacy,
+      panes: {
+        ...legacy.panes,
+        left: { ...legacy.panes.left, current: legacyLeftWithoutFilters },
+      },
+    })
+    expect(parsedLegacy.interaction).toEqual(defaultInteraction)
+    expect(parsedLegacy.panes.left.current.filters).toEqual(defaultAssetFilters)
     expect(defaultInteraction.singleClick).toBe('preview')
     expect(workspaceSchema.parse({ ...legacy, interaction: { selectionClick: 'toggle' } }).interaction).toEqual(defaultInteraction)
     expect(workspaceSchema.parse({ ...legacy, interaction: { singleClick: 'select' } }).interaction).toEqual({ ...defaultInteraction, singleClick: 'select' })
     for (const invalid of [{ singleClick: 'open' }, { shiftClick: 'yes' }, { unknown: true }]) {
       expect(workspaceSchema.safeParse({ ...legacy, interaction: invalid }).success).toBe(false)
     }
+    expect(contextSchema.safeParse({ ...freshContext('library'), filters: { ...defaultAssetFilters, orientation: 'diagonal' } }).success).toBe(false)
     interaction.commandClick = false
     expect(initialWorkspace().interaction.commandClick).toBe(true)
   })

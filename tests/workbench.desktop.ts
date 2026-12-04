@@ -48,10 +48,10 @@ test('真实 IPC、操作系统沙箱、非法载荷和来源/路径拒绝', asy
   expect(health.require).toBe('undefined')
   expect(health.process).toBe('undefined')
   expect(health.keys.sort()).toEqual([
-    'backupLibrary', 'batchAssets', 'createBoard', 'createFolder',
+    'backupLibrary', 'batchAssets', 'cancelJob', 'createBoard', 'createFolder',
     'deleteBoard', 'deleteFolder', 'health', 'importAssets',
     'importClipboard', 'importDroppedFiles', 'importEagleLibrary',
-    'importImageData', 'readLibrary', 'readWorkspace', 'renameBoard',
+    'importImageData', 'onJobProgress', 'readLibrary', 'readWorkspace', 'renameBoard',
     'renameFolder', 'restoreLibrary', 'saveBoardScene', 'saveWorkspace',
     'startAssetDrag', 'updateAsset',
   ])

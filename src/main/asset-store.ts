@@ -32,7 +32,13 @@ import {
 import { readRegularFileNoFollow, sha256Hex, writeFileAtomic } from './fs-safe'
 import { formatForExtension, parseImageDimensions, type ImageFormatInfo } from './image-meta'
 import { createLibraryBackup, LIBRARY_SCHEMA_VERSION, MAX_IMPORT_BYTES, restoreLibraryBackup } from './library-backup'
-import { importEagleLibrary as runEagleImport } from './eagle-importer'
+import { importEagleLibrary as runEagleImport, type EagleImportHooks } from './eagle-importer'
+import { yieldToEventLoop } from './import-queue'
+
+export type ImportFilesHooks = {
+  signal?: AbortSignal
+  onProgress?: (update: { processed: number; total: number; imported: number; skipped: number; currentItem: string }) => void
+}
 
 export type MediaInspector = {
   inspect?: (buffer: Buffer) => { width: number; height: number } | null
@@ -53,14 +59,19 @@ export type ImportBufferInput = {
 
 export async function collectImagePaths(
   rawPaths: string[],
-  maxFiles = 500,
+  maxFiles = 5000,
   maxDepth = 6,
-): Promise<{ files: string[]; skipped: number }> {
+  signal?: AbortSignal,
+): Promise<{ files: string[]; skipped: number; cancelled?: boolean }> {
   const files: string[] = []
   let skipped = 0
+  let visited = 0
 
   async function walk(targetPath: string, depth: number): Promise<void> {
-    if (files.length >= maxFiles) return
+    if (signal?.aborted || files.length >= maxFiles) return
+    visited++
+    if (visited % 64 === 0) await yieldToEventLoop()
+    if (signal?.aborted) return
     let stat
     try {
       stat = await lstat(targetPath)
@@ -89,7 +100,7 @@ export async function collectImagePaths(
       return
     }
     for (const entry of entries) {
-      if (files.length >= maxFiles) break
+      if (signal?.aborted || files.length >= maxFiles) break
       if (entry.name.startsWith('.')) continue
       if (entry.isSymbolicLink()) { skipped++; continue }
       await walk(join(targetPath, entry.name), depth + 1)
@@ -97,10 +108,10 @@ export async function collectImagePaths(
   }
 
   for (const raw of rawPaths) {
-    if (files.length >= maxFiles) break
+    if (signal?.aborted || files.length >= maxFiles) break
     await walk(raw, 0)
   }
-  return { files, skipped }
+  return { files, skipped, ...(signal?.aborted ? { cancelled: true } : {}) }
 }
 
 function sanitizeDragFilename(name: string, fallback: string): string {
@@ -113,6 +124,8 @@ export class AssetStore {
   readonly objectsDir: string
   readonly thumbsDir: string
   private db: DatabaseSync | null = null
+  private rootReal: string | null = null
+  private readonly ensuredDirs = new Set<string>()
 
   constructor(readonly rootDir: string, private readonly media: MediaInspector = {}) {
     this.dbPath = join(rootDir, 'library.sqlite')
@@ -120,11 +133,19 @@ export class AssetStore {
     this.thumbsDir = join(rootDir, 'thumbs')
   }
 
+  private async ensureDirCached(dirPath: string): Promise<void> {
+    if (this.ensuredDirs.has(dirPath)) return
+    await mkdir(dirPath, { recursive: true, mode: 0o700 })
+    this.ensuredDirs.add(dirPath)
+  }
+
   async init(): Promise<Result<LibrarySnapshot>> {
     try {
       await mkdir(this.rootDir, { recursive: true, mode: 0o700 })
       await mkdir(this.objectsDir, { recursive: true, mode: 0o700 })
       await mkdir(this.thumbsDir, { recursive: true, mode: 0o700 })
+      this.ensuredDirs.clear()
+      this.rootReal = await realpath(this.rootDir).catch(() => null)
       const db = new DatabaseSync(this.dbPath)
       db.exec('PRAGMA journal_mode = WAL;')
       db.exec('PRAGMA foreign_keys = ON;')
@@ -254,6 +275,8 @@ export class AssetStore {
   }
 
   close(): void {
+    this.rootReal = null
+    this.ensuredDirs.clear()
     if (this.db) {
       this.db.close()
       this.db = null
@@ -387,7 +410,7 @@ export class AssetStore {
     const prefix = hash.slice(0, 2)
     const storageRelPath = `objects/${prefix}/${hash}.${input.info.ext}`
     const storageAbsPath = join(this.rootDir, storageRelPath)
-    await mkdir(join(this.objectsDir, prefix), { recursive: true, mode: 0o700 })
+    await this.ensureDirCached(join(this.objectsDir, prefix))
     const existingBlob = await lstat(storageAbsPath).catch(() => null)
     if (!existingBlob) await writeFileAtomic(storageAbsPath, input.buffer)
 
@@ -403,7 +426,7 @@ export class AssetStore {
         try {
           const thumbBuffer = this.media.thumbnail(input.buffer, 480)
           if (thumbBuffer && thumbBuffer.length > 0) {
-            await mkdir(join(this.thumbsDir, prefix), { recursive: true, mode: 0o700 })
+            await this.ensureDirCached(join(this.thumbsDir, prefix))
             await writeFileAtomic(candidateAbs, thumbBuffer)
             thumbRelPath = candidateRel
           }
@@ -468,7 +491,7 @@ export class AssetStore {
     return { id, created: true }
   }
 
-  async importFiles(sourcePaths: string[], options: ImportOptions = {}): Promise<Result<ImportSummary>> {
+  async importFiles(sourcePaths: string[], options: ImportOptions = {}, hooks?: ImportFilesHooks): Promise<Result<ImportSummary>> {
     const db = this.requireDb()
     const inbox = options.inbox ?? true
     let validFolderId: string | null = null
@@ -479,19 +502,36 @@ export class AssetStore {
 
     const importedIds: string[] = []
     let skipped = 0
+    let processed = 0
+    let cancelled = false
+    const total = sourcePaths.length
+    hooks?.onProgress?.({ processed: 0, total, imported: 0, skipped: 0, currentItem: '' })
 
     for (const sourcePath of sourcePaths) {
+      if (hooks?.signal?.aborted) {
+        cancelled = true
+        break
+      }
+      const fileName = basename(sourcePath)
       const info = formatForExtension(extname(sourcePath))
-      if (!info) { skipped++; continue }
+      if (!info) {
+        skipped++
+        processed++
+        hooks?.onProgress?.({ processed, total, imported: importedIds.length, skipped, currentItem: fileName })
+        if (processed % 2 === 0) await yieldToEventLoop()
+        continue
+      }
       let buffer: Buffer
       try {
         buffer = await readRegularFileNoFollow(sourcePath, MAX_IMPORT_BYTES)
       } catch {
         skipped++
+        processed++
+        hooks?.onProgress?.({ processed, total, imported: importedIds.length, skipped, currentItem: fileName })
+        if (processed % 2 === 0) await yieldToEventLoop()
         continue
       }
 
-      const fileName = basename(sourcePath)
       const stem = basename(sourcePath, extname(sourcePath)).trim() || fileName
       const record = await this.importBufferRecord({
         buffer,
@@ -503,12 +543,15 @@ export class AssetStore {
         folderIds: validFolderId ? [validFolderId] : [],
       })
       importedIds.push(record.assetId)
+      processed++
+      hooks?.onProgress?.({ processed, total, imported: importedIds.length, skipped, currentItem: fileName })
+      if (processed % 2 === 0) await yieldToEventLoop()
     }
 
     const library = this.readSnapshot()
     const importedSet = new Set(importedIds)
     const imported = library.assets.filter(asset => importedSet.has(asset.id))
-    return { ok: true, value: { imported, skipped, library } }
+    return { ok: true, value: { imported, skipped, ...(cancelled ? { cancelled: true } : {}), library } }
   }
 
   async importImageData(input: ImportImageDataInput): Promise<Result<{ asset: LibraryAsset; library: LibrarySnapshot }>> {
@@ -771,7 +814,7 @@ export class AssetStore {
 
   async resolveMediaFile(relPath: string): Promise<string | null> {
     const target = resolve(this.rootDir, relPath)
-    const rootReal = await realpath(this.rootDir).catch(() => null)
+    const rootReal = this.rootReal ?? (this.rootReal = await realpath(this.rootDir).catch(() => null))
     const targetReal = await realpath(target).catch(() => null)
     if (!rootReal || !targetReal || !targetReal.startsWith(`${rootReal}/`)) return null
     return targetReal
@@ -861,9 +904,9 @@ export class AssetStore {
     return files.length ? { files, iconPath } : null
   }
 
-  async importEagleLibrary(eagleDir: string): Promise<Result<EagleImportSummary>> {
+  async importEagleLibrary(eagleDir: string, hooks?: EagleImportHooks): Promise<Result<EagleImportSummary>> {
     this.requireDb()
-    return runEagleImport(eagleDir, this)
+    return runEagleImport(eagleDir, this, hooks)
   }
 
   async createBackup(destinationParentDir: string): Promise<Result<BackupSummary>> {

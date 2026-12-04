@@ -1,10 +1,10 @@
 /**
- * [INPUT]: 依赖 shared/contracts 的 LibraryAsset、LibraryFolder、Purpose、PaneContext 类型。
- * [OUTPUT]: 提供演示种子（seedBoards、seedContent）、画板类型与支持 #标签 精确筛选的 visibleAssets 查询。
+ * [INPUT]: 依赖 shared/contracts 的 LibraryAsset、LibraryFolder、AssetFilters、Purpose、PaneContext 类型。
+ * [OUTPUT]: 提供演示种子（seedBoards、seedContent）、画板类型、筛选计数与高性能多维度 visibleAssets 查询。
  * [POS]: 渲染层内存演示数据与通用素材过滤函数；桌面持久化素材复用同一可见性查询。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
-import type { BoardSceneElement, LibraryAsset, LibraryBoard, LibraryFolder, Purpose } from './contracts'
+import { defaultAssetFilters, type AssetFilters, type BoardSceneElement, type LibraryAsset, type LibraryBoard, type LibraryFolder, type PaneContext, type Purpose } from './contracts'
 
 export type { Purpose }
 export type DemoAsset = LibraryAsset
@@ -82,26 +82,107 @@ export function seedContent(): DemoContent {
   return { assets, folders: structuredClone(folders), boards: seedBoards() }
 }
 
-export function visibleAssets(content: DemoContent, context: import('./contracts').PaneContext): LibraryAsset[] {
-  const board = content.boards.find(b => b.id === context.resourceId)
-  const used = new Set(board?.items.flatMap(i => i.assetId ? [i.assetId] : []))
-  const words = context.query.normalize('NFC').toLocaleLowerCase().trim().split(/\s+/).filter(Boolean)
-  const folderList = content.folders ?? folders
-  return content.assets.filter(a => {
+export function countActiveAdvancedFilters(filters?: AssetFilters): number {
+  if (!filters) return 0
+  let count = 0
+  if (filters.orientation !== 'all') count++
+  if (filters.size !== 'all') count++
+  if (filters.format !== 'all') count++
+  if (filters.timeRange !== 'all') count++
+  if (filters.untagged) count++
+  if (filters.unfiled) count++
+  return count
+}
+
+export function hasActiveFilters(context: Pick<PaneContext, 'query' | 'purpose' | 'filters'>): boolean {
+  return Boolean(
+    context.query ||
+    context.purpose !== 'all' ||
+    countActiveAdvancedFilters(context.filters) > 0 ||
+    (context.filters?.sortBy ?? 'newest') !== 'newest',
+  )
+}
+
+const DAY_MS = 86_400_000
+
+function timeRangeCutoff(range: AssetFilters['timeRange'], nowMs: number): number | null {
+  if (range === 'all') return null
+  if (range === 'today') {
+    const start = new Date(nowMs)
+    start.setHours(0, 0, 0, 0)
+    return start.getTime()
+  }
+  return nowMs - (range === '7d' ? 7 * DAY_MS : 30 * DAY_MS)
+}
+
+export function visibleAssets(content: DemoContent, context: PaneContext, nowMs = Date.now()): LibraryAsset[] {
+  const used = context.module === 'workbench'
+    ? new Set(content.boards.find(b => b.id === context.resourceId)?.items.flatMap(i => i.assetId ? [i.assetId] : []))
+    : null
+  const trimmedQuery = context.query.trim()
+  const words = trimmedQuery ? trimmedQuery.normalize('NFC').toLocaleLowerCase().split(/\s+/).filter(Boolean) : []
+  const folderNameById = words.length
+    ? new Map((content.folders ?? folders).map(f => [f.id, f.name.normalize('NFC').toLocaleLowerCase()]))
+    : null
+
+  const filters = context.filters ?? defaultAssetFilters
+  const targetFormat = filters.format !== 'all' ? filters.format.toUpperCase() : null
+  const cutoff = timeRangeCutoff(filters.timeRange, nowMs)
+  const checkOrientation = filters.orientation !== 'all'
+  const checkSize = filters.size !== 'all'
+
+  const matched = content.assets.filter(a => {
     const isTrashed = a.trashedAt !== null
     if (context.module === 'trash') {
       if (!isTrashed) return false
     } else if (isTrashed) {
       return false
     }
-    if (context.module === 'workbench' && !used.has(a.id)) return false
+    if (used && !used.has(a.id)) return false
     if (context.module === 'inbox' && !a.inbox) return false
     if (context.module === 'library' && context.resourceId && !a.folders.includes(context.resourceId)) return false
     if (context.purpose === 'unclassified' && a.purposes.length) return false
     if (context.purpose !== 'all' && context.purpose !== 'unclassified' && !a.purposes.includes(context.purpose)) return false
-    const fields = [a.name, ...a.tags, ...a.folders.map(id => folderList.find(f => f.id === id)?.name ?? '')].map(s => s.normalize('NFC').toLocaleLowerCase())
-    return words.every(word => word.startsWith('#')
-      ? a.tags.some(tag => tag.normalize('NFC').toLocaleLowerCase() === word.slice(1))
-      : fields.some(field => field.includes(word)))
+
+    if (checkOrientation) {
+      if (filters.orientation === 'landscape' && !(a.width > a.height && a.width > 0)) return false
+      if (filters.orientation === 'portrait' && !(a.height > a.width && a.height > 0)) return false
+      if (filters.orientation === 'square' && !(a.width > 0 && a.width === a.height)) return false
+    }
+    if (checkSize) {
+      const maxEdge = Math.max(a.width, a.height)
+      if (filters.size === 'small' && !(maxEdge > 0 && maxEdge < 800)) return false
+      if (filters.size === 'medium' && !(maxEdge >= 800 && maxEdge < 2000)) return false
+      if (filters.size === 'large' && !(maxEdge >= 2000)) return false
+    }
+    if (targetFormat && a.format.toUpperCase() !== targetFormat) return false
+    if (cutoff !== null) {
+      const ts = Date.parse(a.createdAt)
+      if (!Number.isFinite(ts) || ts < cutoff) return false
+    }
+    if (filters.untagged && a.tags.length > 0) return false
+    if (filters.unfiled && a.folders.length > 0) return false
+
+    if (!words.length) return true
+
+    const normalizedName = a.name.normalize('NFC').toLocaleLowerCase()
+    const normalizedTags = a.tags.map(tag => tag.normalize('NFC').toLocaleLowerCase())
+    return words.every(word => {
+      if (word.startsWith('#')) {
+        const targetTag = word.slice(1)
+        return normalizedTags.some(tag => tag === targetTag)
+      }
+      if (normalizedName.includes(word)) return true
+      if (normalizedTags.some(tag => tag.includes(word))) return true
+      return a.folders.some(id => folderNameById?.get(id)?.includes(word) ?? false)
+    })
   })
+
+  if (filters.sortBy === 'newest') return matched
+  const sorted = [...matched]
+  if (filters.sortBy === 'oldest') sorted.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+  else if (filters.sortBy === 'name-asc') sorted.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))
+  else if (filters.sortBy === 'size-desc') sorted.sort((a, b) => b.byteSize - a.byteSize)
+  else if (filters.sortBy === 'pixels-desc') sorted.sort((a, b) => b.width * b.height - a.width * a.height)
+  return sorted
 }

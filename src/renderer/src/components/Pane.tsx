@@ -4,7 +4,7 @@
  * [POS]: 每个窗格的独立 UI 容器；全局属性检查器由 Workspace 统一装配。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
-import { Fragment, type ReactNode } from 'react'
+import { Fragment, useMemo, type ReactNode } from 'react'
 import { visibleAssets } from '../../../shared/demo'
 import type { PaneId } from '../../../shared/contracts'
 import { useWorkbench } from '../hooks/useWorkbench'
@@ -29,7 +29,10 @@ export function Pane({
   const c = w.workspace.panes[id].current
   const active = id === w.workspace.activePane
   const title = describeContextTitle(c, w.content.boards, w.content.folders)
-  const results = visibleAssets(w.content, c)
+  const results = useMemo(
+    () => (c.view === 'boards' ? [] : visibleAssets(w.content, c)),
+    [w.content, c.module, c.resourceId, c.query, c.purpose, c.filters, c.view],
+  )
 
   return (
     <Fragment>
@@ -63,7 +66,7 @@ export function Pane({
           count={c.view === 'boards' ? w.content.boards.length : results.length}
         />
         <div className="pane-content relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          {c.view === 'boards' ? <BoardHome pane={id} /> : c.view === 'canvas' ? <Canvas pane={id} /> : <AssetView pane={id} />}
+          {c.view === 'boards' ? <BoardHome pane={id} /> : c.view === 'canvas' ? <Canvas pane={id} /> : <AssetView pane={id} assets={results} />}
         </div>
       </section>
       {separator}

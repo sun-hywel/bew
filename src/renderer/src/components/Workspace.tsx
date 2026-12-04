@@ -20,6 +20,7 @@ import { Pane } from './Pane'
 import { Inspector } from './Inspector'
 import { Overlays } from './Overlays'
 import { TabBar } from './TabBar'
+import { TaskProgressCard } from './TaskProgressCard'
 
 export function Workspace() {
   const w = useWorkbench()
@@ -235,6 +236,7 @@ export function Workspace() {
       )}
 
       <Overlays />
+      <TaskProgressCard />
     </div>
   )
 }

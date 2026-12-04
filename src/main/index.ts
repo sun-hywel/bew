@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url'
 import type { ZodType } from 'zod'
 import {
   batchAssetsSchema,
+  cancelJobSchema,
   channels,
   createBoardSchema,
   failure,
@@ -26,11 +27,14 @@ import {
   startAssetDragSchema,
   updateAssetSchema,
   workspaceSchema,
+  type EagleImportSummary,
+  type ImportSummary,
   type Result,
 } from '../shared/contracts'
 import { contentSecurityPolicy, isTrustedDocument, mediaKey, resourceKey } from './security'
 import { SessionStore } from './session-store'
 import { AssetStore, collectImagePaths } from './asset-store'
+import { ImportJobManager } from './import-queue'
 import { SUPPORTED_IMAGE_EXTENSIONS } from './image-meta'
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'workbench', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }])
@@ -61,6 +65,12 @@ let libraryReady: Promise<Result<unknown>> | null = null
 const ensureLibrary = () => (libraryReady ??= assetStore.init())
 const dragStagingDir = join(app.getPath('userData'), 'drag-staging')
 const FALLBACK_DRAG_ICON = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+let window: BrowserWindow | null = null
+const importQueue = new ImportJobManager(progress => {
+  if (window && !window.isDestroyed()) {
+    window.webContents.send(channels.jobProgress, progress)
+  }
+})
 
 function decodeXmlEntities(value: string): string {
   return value
@@ -129,7 +139,6 @@ async function readClipboardPayload(): Promise<{ filePaths: string[]; imageDataU
   }
   return { filePaths, imageDataUrl }
 }
-let window: BrowserWindow | null = null
 let quitReady = false
 const devUrl = !app.isPackaged ? process.env.ELECTRON_RENDERER_URL : undefined
 const devOrigin = devUrl && new URL(devUrl).origin
@@ -250,22 +259,63 @@ function registerIPC(): void {
         filters: [{ name: '图片', extensions: SUPPORTED_IMAGE_EXTENSIONS }],
       })
       if (picked.canceled || !picked.filePaths.length) return { ok: true, value: null }
-      return assetStore.importFiles(picked.filePaths, parsed.data)
+      return importQueue.enqueue<Result<ImportSummary>>(
+        'import-files',
+        `导入 ${picked.filePaths.length} 个文件`,
+        async ({ signal, report }) => {
+          const result = await assetStore.importFiles(picked.filePaths, parsed.data, {
+            signal,
+            onProgress: update => report({ phase: 'running', ...update }),
+          })
+          if (!result.ok) report({ phase: 'failed', error: result.error.message })
+          return result
+        },
+        () => ({ ok: true, value: { imported: [], skipped: 0, cancelled: true, library: assetStore.readSnapshot() } }),
+      )
     }],
     [channels.importFilePaths, withLibraryInput(importFilePathsSchema, '拖入文件参数无效。', async data => {
-      const collected = await collectImagePaths(data.paths)
-      if (!collected.files.length) {
-        return { ok: true, value: { imported: [], skipped: collected.skipped, library: assetStore.readSnapshot() } }
-      }
-      const imported = await assetStore.importFiles(collected.files, { folderId: data.folderId, inbox: data.inbox })
-      if (!imported.ok) return imported
-      return {
-        ok: true,
-        value: {
-          ...imported.value,
-          skipped: imported.value.skipped + collected.skipped,
+      return importQueue.enqueue<Result<ImportSummary>>(
+        'import-drop',
+        '拖入导入素材',
+        async ({ signal, report }) => {
+          report({ phase: 'scanning', currentItem: '正在扫描目录…' })
+          const collected = await collectImagePaths(data.paths, 5000, 6, signal)
+          if (signal.aborted || !collected.files.length) {
+            return {
+              ok: true,
+              value: {
+                imported: [],
+                skipped: collected.skipped,
+                ...(signal.aborted ? { cancelled: true } : {}),
+                library: assetStore.readSnapshot(),
+              },
+            }
+          }
+          const imported = await assetStore.importFiles(collected.files, { folderId: data.folderId, inbox: data.inbox }, {
+            signal,
+            onProgress: update => report({
+              phase: 'running',
+              total: update.total,
+              processed: update.processed,
+              imported: update.imported,
+              skipped: update.skipped + collected.skipped,
+              currentItem: update.currentItem,
+            }),
+          })
+          if (!imported.ok) {
+            report({ phase: 'failed', error: imported.error.message })
+            return imported
+          }
+          return {
+            ok: true,
+            value: {
+              ...imported.value,
+              skipped: imported.value.skipped + collected.skipped,
+            },
+          }
         },
-      }
+        () => ({ ok: true, value: { imported: [], skipped: 0, cancelled: true, library: assetStore.readSnapshot() } }),
+      )
     })],
     [channels.importClipboard, async args => {
       if (args.length > 1) return failure('INVALID_ARGUMENT', '剪贴板参数无效。')
@@ -275,15 +325,60 @@ function registerIPC(): void {
       if (!init.ok) return init
       const { filePaths, imageDataUrl } = await readClipboardPayload()
       if (filePaths.length) {
-        const collected = await collectImagePaths(filePaths)
-        if (collected.files.length) {
-          const imported = await assetStore.importFiles(collected.files, parsed.data)
-          if (!imported.ok) return imported
-          return {
-            ok: true,
-            value: { ...imported.value, skipped: imported.value.skipped + collected.skipped },
-          }
-        }
+        return importQueue.enqueue<Result<ImportSummary | null>>(
+          'import-clipboard',
+          '剪贴板文件导入',
+          async ({ signal, report }) => {
+            report({ phase: 'scanning', currentItem: '正在扫描剪贴板文件…' })
+            const collected = await collectImagePaths(filePaths, 5000, 6, signal)
+            if (signal.aborted) {
+              return { ok: true, value: { imported: [], skipped: collected.skipped, cancelled: true, library: assetStore.readSnapshot() } }
+            }
+            if (collected.files.length) {
+              const imported = await assetStore.importFiles(collected.files, parsed.data, {
+                signal,
+                onProgress: update => report({
+                  phase: 'running',
+                  total: update.total,
+                  processed: update.processed,
+                  imported: update.imported,
+                  skipped: update.skipped + collected.skipped,
+                  currentItem: update.currentItem,
+                }),
+              })
+              if (!imported.ok) {
+                report({ phase: 'failed', error: imported.error.message })
+                return imported
+              }
+              return {
+                ok: true,
+                value: { ...imported.value, skipped: imported.value.skipped + collected.skipped },
+              }
+            }
+            if (!imageDataUrl) {
+              return collected.skipped
+                ? { ok: true, value: { imported: [], skipped: collected.skipped, library: assetStore.readSnapshot() } }
+                : { ok: true, value: null }
+            }
+            const now = new Date().toISOString().slice(11, 19).replace(/:/g, '')
+            const saved = await assetStore.importImageData({
+              dataUrl: imageDataUrl,
+              name: `剪贴板图片 ${now}`,
+              source: '剪贴板粘贴',
+              folderId: parsed.data.folderId,
+              inbox: parsed.data.inbox ?? true,
+            })
+            if (!saved.ok) {
+              report({ phase: 'failed', error: saved.error.message })
+              return saved
+            }
+            return {
+              ok: true,
+              value: { imported: [saved.value.asset], skipped: 0, library: saved.value.library },
+            }
+          },
+          () => ({ ok: true, value: { imported: [], skipped: 0, cancelled: true, library: assetStore.readSnapshot() } }),
+        )
       }
       if (!imageDataUrl) return { ok: true, value: null }
       const now = new Date().toISOString().slice(11, 19).replace(/:/g, '')
@@ -310,7 +405,30 @@ function registerIPC(): void {
         properties: ['openDirectory'],
       })
       if (picked.canceled || !picked.filePaths[0]) return { ok: true, value: null }
-      return assetStore.importEagleLibrary(picked.filePaths[0])
+      const eagleDir = picked.filePaths[0]
+      return importQueue.enqueue<Result<EagleImportSummary>>(
+        'eagle-migrate',
+        'Eagle 迁库',
+        async ({ signal, report }) => {
+          report({ phase: 'scanning', currentItem: '正在解析目录结构…' })
+          const result = await assetStore.importEagleLibrary(eagleDir, {
+            signal,
+            onProgress: update => report({ phase: 'running', ...update }),
+          })
+          if (!result.ok) report({ phase: 'failed', error: result.error.message })
+          return result
+        },
+        () => ({
+          ok: true,
+          value: { imported: 0, deduplicated: 0, skipped: 0, foldersCreated: 0, tagsLinked: 0, cancelled: true, library: assetStore.readSnapshot() },
+        }),
+      )
+    }],
+    [channels.cancelJob, async args => {
+      if (args.length !== 1) return failure('INVALID_ARGUMENT', '取消任务参数无效。')
+      const parsed = cancelJobSchema.safeParse(args[0])
+      if (!parsed.success) return failure('INVALID_ARGUMENT', '取消任务参数无效。')
+      return { ok: true, value: importQueue.cancel(parsed.data.jobId) }
     }],
     [channels.importImageData, withLibraryInput(importImageDataSchema, '粘贴图片数据无效。', data => assetStore.importImageData(data))],
     [channels.updateAsset, withLibraryInput(updateAssetSchema, '素材更新参数无效。', data => assetStore.updateAsset(data))],
@@ -428,6 +546,7 @@ app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(
 app.on('before-quit', event => {
   if (quitReady) return
   event.preventDefault()
+  importQueue.cancelAll()
   void Promise.all([
     store.flush(),
     rm(dragStagingDir, { recursive: true, force: true }).catch(() => undefined),

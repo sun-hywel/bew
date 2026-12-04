@@ -5,7 +5,7 @@
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import type { ModuleId, PaneContext, PaneId, ViewId, Workspace } from './contracts'
-import { defaultInteraction } from './contracts'
+import { defaultAssetFilters, defaultInteraction } from './contracts'
 
 export const MIN_PANE_WIDTH = 320
 export const SPLITTER_WIDTH = 8
@@ -14,7 +14,7 @@ export const otherPane = (id: PaneId): PaneId => id === 'left' ? 'right' : 'left
 export const contextKey = (c: Pick<PaneContext, 'module' | 'resourceId'>) => `${c.module}:${c.resourceId ?? 'home'}`
 
 export function freshContext(module: ModuleId, resourceId: string | null = null): PaneContext {
-  return { module, resourceId, view: module === 'workbench' ? resourceId ? 'canvas' : 'boards' : 'grid', query: '', purpose: 'all', selected: [], scroll: { grid: 0, list: 0, boards: 0 }, camera: { x: 36, y: 40, zoom: 0.72 } }
+  return { module, resourceId, view: module === 'workbench' ? resourceId ? 'canvas' : 'boards' : 'grid', query: '', purpose: 'all', filters: { ...defaultAssetFilters }, selected: [], scroll: { grid: 0, list: 0, boards: 0 }, camera: { x: 36, y: 40, zoom: 0.72 } }
 }
 
 export function initialWorkspace(): Workspace {

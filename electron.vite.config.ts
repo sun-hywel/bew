@@ -10,7 +10,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
-  main: { build: { externalizeDeps: true } },
+  main: { build: { externalizeDeps: { exclude: ['zod'] } } },
   preload: { build: { externalizeDeps: true, rolldownOptions: { output: { format: 'cjs', entryFileNames: 'index.cjs' } } } },
   renderer: {
     base: './',

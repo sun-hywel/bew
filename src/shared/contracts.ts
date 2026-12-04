@@ -10,6 +10,20 @@ export const paneIdSchema = z.enum(['left', 'right'])
 export const moduleSchema = z.enum(['workbench', 'library', 'inbox', 'trash'])
 export const viewSchema = z.enum(['boards', 'canvas', 'grid', 'list'])
 export const purposeSchema = z.enum(['reference', 'usable'])
+export const orientationFilterSchema = z.enum(['all', 'landscape', 'portrait', 'square'])
+export const sizeFilterSchema = z.enum(['all', 'small', 'medium', 'large'])
+export const timeRangeFilterSchema = z.enum(['all', 'today', '7d', '30d'])
+export const sortBySchema = z.enum(['newest', 'oldest', 'name-asc', 'size-desc', 'pixels-desc'])
+export const assetFiltersSchema = z.object({
+  orientation: orientationFilterSchema.default('all'),
+  size: sizeFilterSchema.default('all'),
+  format: z.string().max(16).default('all'),
+  timeRange: timeRangeFilterSchema.default('all'),
+  untagged: z.boolean().default(false),
+  unfiled: z.boolean().default(false),
+  sortBy: sortBySchema.default('newest'),
+}).strict()
+export const defaultAssetFilters = assetFiltersSchema.parse({})
 export const safeIdSchema = z.string().regex(/^(?:demo|asset|folder|tag|board|item)-[a-z0-9-]{1,80}$/)
 export const contextSchema = z.object({
   module: moduleSchema,
@@ -17,6 +31,7 @@ export const contextSchema = z.object({
   view: viewSchema,
   query: z.string().max(200),
   purpose: z.enum(['all', 'reference', 'usable', 'unclassified']),
+  filters: assetFiltersSchema.default(() => ({ ...defaultAssetFilters })),
   selected: z.array(safeIdSchema).max(128),
   scroll: z.object({ grid: z.number().min(0).max(1e7), list: z.number().min(0).max(1e7), boards: z.number().min(0).max(1e7) }).strict(),
   camera: z.object({ x: z.number().min(-1e6).max(1e6), y: z.number().min(-1e6).max(1e6), zoom: z.number().min(0.1).max(4) }).strict(),
@@ -106,12 +121,20 @@ export const startAssetDragSchema = z.object({
   ids: z.array(safeIdSchema).min(1).max(32),
 }).strict()
 export const importFilePathsSchema = z.object({
-  paths: z.array(z.string().min(1).max(4096)).min(1).max(256),
+  paths: z.array(z.string().min(1).max(4096)).min(1).max(5000),
   folderId: safeIdSchema.nullable().optional(),
   inbox: z.boolean().optional(),
 }).strict()
+export const cancelJobSchema = z.object({
+  jobId: z.string().regex(/^job-[a-z0-9-]{1,80}$/),
+}).strict()
 
 export type Purpose = z.infer<typeof purposeSchema>
+export type OrientationFilter = z.infer<typeof orientationFilterSchema>
+export type SizeFilter = z.infer<typeof sizeFilterSchema>
+export type TimeRangeFilter = z.infer<typeof timeRangeFilterSchema>
+export type SortBy = z.infer<typeof sortBySchema>
+export type AssetFilters = z.infer<typeof assetFiltersSchema>
 export type PaneId = z.infer<typeof paneIdSchema>
 export type ModuleId = z.infer<typeof moduleSchema>
 export type ViewId = z.infer<typeof viewSchema>
@@ -119,6 +142,21 @@ export type PaneContext = z.infer<typeof contextSchema>
 export type Workspace = z.infer<typeof workspaceSchema>
 export type InteractionPreferences = z.infer<typeof interactionSchema>
 export type Theme = Workspace['theme']
+export type ImportJobKind = 'import-files' | 'import-drop' | 'import-clipboard' | 'eagle-migrate'
+export type ImportJobPhase = 'queued' | 'scanning' | 'running' | 'completed' | 'cancelled' | 'failed'
+export type ImportJobProgress = {
+  jobId: string
+  kind: ImportJobKind
+  label: string
+  phase: ImportJobPhase
+  total: number
+  processed: number
+  imported: number
+  deduplicated: number
+  skipped: number
+  currentItem: string
+  error?: string
+}
 export type LibraryFolder = { id: string; name: string; createdAt: string; updatedAt: string }
 export type BoardSceneElement = Record<string, unknown>
 export type LibraryBoard = {
@@ -155,13 +193,14 @@ export type LibrarySnapshot = {
   boards: LibraryBoard[]
   libraryPath: string
 }
-export type ImportSummary = { imported: LibraryAsset[]; skipped: number; library: LibrarySnapshot }
+export type ImportSummary = { imported: LibraryAsset[]; skipped: number; cancelled?: boolean; library: LibrarySnapshot }
 export type EagleImportSummary = {
   imported: number
   deduplicated: number
   skipped: number
   foldersCreated: number
   tagsLinked: number
+  cancelled?: boolean
   library: LibrarySnapshot
 }
 export type BackupSummary = { backupPath: string; assetCount: number; fileCount: number }
@@ -187,6 +226,8 @@ export type DesktopAPI = {
   importClipboard: (options?: ImportOptions) => Promise<Result<ImportSummary | null>>
   importImageData: (input: ImportImageDataInput) => Promise<Result<{ asset: LibraryAsset; library: LibrarySnapshot }>>
   importEagleLibrary: () => Promise<Result<EagleImportSummary | null>>
+  cancelJob: (jobId: string) => Promise<Result<boolean>>
+  onJobProgress: (listener: (progress: ImportJobProgress) => void) => () => void
   startAssetDrag: (ids: string[]) => void
   updateAsset: (input: UpdateAssetInput) => Promise<Result<LibrarySnapshot>>
   batchAssets: (input: BatchAssetsInput) => Promise<Result<LibrarySnapshot>>
@@ -210,6 +251,8 @@ export const channels = Object.freeze({
   importClipboard: 'workbench:import-clipboard',
   importImageData: 'workbench:import-image-data',
   importEagleLibrary: 'workbench:import-eagle-library',
+  cancelJob: 'workbench:cancel-job',
+  jobProgress: 'workbench:job-progress',
   startAssetDrag: 'workbench:start-asset-drag',
   updateAsset: 'workbench:update-asset',
   batchAssets: 'workbench:batch-assets',

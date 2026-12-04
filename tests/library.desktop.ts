@@ -272,3 +272,49 @@ test('阶段 4 闭环：Eagle 无损迁库、系统剪贴板粘贴入库与原�
   await expect(page.getByText(/已从剪贴板导入 1 张图片/)).toBeVisible()
   await expect(pane.locator('.asset-tile')).toHaveCount(3)
 })
+
+test('阶段 5A 闭环：高级筛选栏与虚拟化网格/列表视图交互', async () => {
+  const archPath = join(sampleDir, 'arch-sample.jpg')
+  const forestPath = join(sampleDir, 'forest-sample.jpg')
+
+  await page.getByTestId('nav-library').click()
+  await app.evaluate(({ dialog }, files) => {
+    dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: files })) as typeof dialog.showOpenDialog
+  }, [archPath, forestPath])
+
+  await page.getByRole('button', { name: '导入图片', exact: true }).first().click()
+  const pane = page.getByTestId('pane-left')
+  await expect(pane.locator('.asset-tile')).toHaveCount(2)
+
+  // 给第一张图加标签，验证「无标签」过滤与「重置筛选」
+  const checkArch = pane.getByRole('button', { name: '选择 arch-sample', exact: true })
+  await checkArch.focus()
+  await checkArch.press('Space')
+  await pane.getByRole('button', { name: '批量标签', exact: true }).click()
+  await page.getByRole('textbox', { name: '标签名称' }).fill('测试标签')
+  await page.keyboard.press('Enter')
+  await pane.getByRole('button', { name: '取消选择', exact: true }).click()
+
+  await pane.getByRole('button', { name: '高级筛选', exact: true }).click()
+  const filterBar = pane.getByTestId('asset-filter-bar-left')
+  await expect(filterBar).toBeVisible()
+
+  await filterBar.getByRole('button', { name: '比例筛选：全部比例', exact: true }).click()
+  await page.getByRole('menuitem', { name: '横图', exact: true }).click()
+  await expect(pane.locator('.asset-tile')).toHaveCount(2)
+
+  await filterBar.getByRole('button', { name: '无标签', exact: true }).click()
+  await expect(pane.locator('.asset-tile')).toHaveCount(1)
+  await expect(pane.getByRole('button', { name: '预览 forest-sample', exact: true })).toBeVisible()
+
+  await filterBar.getByRole('button', { name: '重置筛选', exact: true }).click()
+  await expect(pane.locator('.asset-tile')).toHaveCount(2)
+
+  // 切换到虚拟化列表视图并验证选择交互
+  await pane.getByRole('tab', { name: '列表', exact: true }).click()
+  await expect(pane.locator('[data-asset-item]')).toHaveCount(2)
+  const checkList = pane.getByRole('button', { name: '选择 forest-sample', exact: true })
+  await checkList.focus()
+  await checkList.press('Space')
+  await expect(pane.getByRole('toolbar', { name: '批量整理' })).toContainText('已选 1 项')
+})

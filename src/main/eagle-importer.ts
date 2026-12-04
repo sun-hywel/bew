@@ -10,6 +10,19 @@ import { failure, type EagleImportSummary, type Result } from '../shared/contrac
 import { readRegularFileNoFollow } from './fs-safe'
 import { formatForExtension } from './image-meta'
 import type { AssetStore } from './asset-store'
+import { yieldToEventLoop } from './import-queue'
+
+export type EagleImportHooks = {
+  signal?: AbortSignal
+  onProgress?: (update: {
+    processed: number
+    total: number
+    imported: number
+    deduplicated: number
+    skipped: number
+    currentItem: string
+  }) => void
+}
 
 const MAX_METADATA_BYTES = 8 * 1024 * 1024
 
@@ -92,7 +105,11 @@ async function resolveOriginalAssetFile(infoDir: string, meta: EagleItemMeta): P
   return null
 }
 
-export async function importEagleLibrary(eagleDir: string, store: AssetStore): Promise<Result<EagleImportSummary>> {
+export async function importEagleLibrary(
+  eagleDir: string,
+  store: AssetStore,
+  hooks?: EagleImportHooks,
+): Promise<Result<EagleImportSummary>> {
   const dirStat = await lstat(eagleDir).catch(() => null)
   if (!dirStat || !dirStat.isDirectory() || dirStat.isSymbolicLink()) {
     return failure('INVALID_ARGUMENT', '所选目录不是有效的 Eagle .library 素材库。')
@@ -124,6 +141,7 @@ export async function importEagleLibrary(eagleDir: string, store: AssetStore): P
   let deduplicated = 0
   let skipped = 0
   let tagsLinked = 0
+  let cancelled = false
 
   if (imagesStat && imagesStat.isDirectory() && !imagesStat.isSymbolicLink()) {
     let entries
@@ -133,8 +151,16 @@ export async function importEagleLibrary(eagleDir: string, store: AssetStore): P
       return failure('READ_FAILED', '无法读取 Eagle images 目录。')
     }
 
-    for (const entry of entries) {
-      if (entry.isSymbolicLink() || !entry.isDirectory() || !entry.name.endsWith('.info')) continue
+    const infoEntries = entries.filter(entry => !entry.isSymbolicLink() && entry.isDirectory() && entry.name.endsWith('.info'))
+    const total = infoEntries.length
+    let processed = 0
+    hooks?.onProgress?.({ processed: 0, total, imported: 0, deduplicated: 0, skipped: 0, currentItem: '' })
+
+    for (const entry of infoEntries) {
+      if (hooks?.signal?.aborted) {
+        cancelled = true
+        break
+      }
       const infoDir = join(imagesDir, entry.name)
       const metaPath = join(infoDir, 'metadata.json')
       let meta: EagleItemMeta = {}
@@ -144,23 +170,35 @@ export async function importEagleLibrary(eagleDir: string, store: AssetStore): P
         if (parsed && typeof parsed === 'object') meta = parsed as EagleItemMeta
       } catch {
         skipped++
+        processed++
+        hooks?.onProgress?.({ processed, total, imported, deduplicated, skipped, currentItem: entry.name })
+        if (processed % 2 === 0) await yieldToEventLoop()
         continue
       }
 
       if (meta.isDeleted === true) {
         skipped++
+        processed++
+        hooks?.onProgress?.({ processed, total, imported, deduplicated, skipped, currentItem: entry.name })
+        if (processed % 2 === 0) await yieldToEventLoop()
         continue
       }
 
       const fileHit = await resolveOriginalAssetFile(infoDir, meta)
       if (!fileHit) {
         skipped++
+        processed++
+        hooks?.onProgress?.({ processed, total, imported, deduplicated, skipped, currentItem: entry.name })
+        if (processed % 2 === 0) await yieldToEventLoop()
         continue
       }
 
       const extInfo = formatForExtension(fileHit.ext)
       if (!extInfo) {
         skipped++
+        processed++
+        hooks?.onProgress?.({ processed, total, imported, deduplicated, skipped, currentItem: entry.name })
+        if (processed % 2 === 0) await yieldToEventLoop()
         continue
       }
 
@@ -169,6 +207,9 @@ export async function importEagleLibrary(eagleDir: string, store: AssetStore): P
         fileBuffer = await readRegularFileNoFollow(fileHit.path, 128 * 1024 * 1024)
       } catch {
         skipped++
+        processed++
+        hooks?.onProgress?.({ processed, total, imported, deduplicated, skipped, currentItem: entry.name })
+        if (processed % 2 === 0) await yieldToEventLoop()
         continue
       }
 
@@ -200,6 +241,9 @@ export async function importEagleLibrary(eagleDir: string, store: AssetStore): P
       if (outcome.status === 'imported') imported++
       else deduplicated++
       tagsLinked += outcome.tagsLinked
+      processed++
+      hooks?.onProgress?.({ processed, total, imported, deduplicated, skipped, currentItem: rawName })
+      if (processed % 2 === 0) await yieldToEventLoop()
     }
   }
 
@@ -211,6 +255,7 @@ export async function importEagleLibrary(eagleDir: string, store: AssetStore): P
       skipped,
       foldersCreated,
       tagsLinked,
+      ...(cancelled ? { cancelled: true } : {}),
       library: store.readSnapshot(),
     },
   }

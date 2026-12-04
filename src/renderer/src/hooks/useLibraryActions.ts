@@ -74,7 +74,11 @@ export function useLibraryActions(deps: UseLibraryActionsDeps) {
     if (!result.ok) { setNotice(result.error.message); return }
     if (!result.value) return
     syncLibrary(result.value.library)
-    const { imported, skipped } = result.value
+    const { imported, skipped, cancelled } = result.value
+    if (cancelled) {
+      setNotice(imported.length ? `已取消导入（已保留 ${imported.length} 张图片）` : '已取消导入')
+      return
+    }
     setNotice(imported.length
       ? `已导入 ${imported.length} 张图片到受管素材库${skipped ? `（跳过 ${skipped} 项）` : ''}；原路径文件未改动`
       : `未导入任何图片${skipped ? `（跳过 ${skipped} 项不支持或不可读文件）` : ''}`)
@@ -86,7 +90,11 @@ export function useLibraryActions(deps: UseLibraryActionsDeps) {
     if (!result.ok) { setNotice(result.error.message); return [] }
     if (!result.value) return []
     syncLibrary(result.value.library)
-    const { imported, skipped } = result.value
+    const { imported, skipped, cancelled } = result.value
+    if (cancelled) {
+      setNotice(imported.length ? `已取消拖入导入（已保留 ${imported.length} 张图片）` : '已取消拖入导入')
+      return imported
+    }
     setNotice(imported.length
       ? `已拖入导入 ${imported.length} 张图片到受管素材库${skipped ? `（跳过 ${skipped} 项）` : ''}；原文件未改动`
       : `未导入任何图片${skipped ? `（跳过 ${skipped} 项不支持或不可读文件）` : ''}`)
@@ -99,7 +107,11 @@ export function useLibraryActions(deps: UseLibraryActionsDeps) {
     if (!result.ok) { setNotice(result.error.message); return [] }
     if (!result.value) return []
     syncLibrary(result.value.library)
-    const { imported, skipped } = result.value
+    const { imported, skipped, cancelled } = result.value
+    if (cancelled) {
+      setNotice(imported.length ? `已取消剪贴板导入（已保留 ${imported.length} 张图片）` : '已取消剪贴板导入')
+      return imported
+    }
     if (imported.length) {
       setNotice(`已从剪贴板导入 ${imported.length} 张图片到受管素材库${skipped ? `（跳过 ${skipped} 项）` : ''}`)
     } else if (skipped) {
@@ -114,7 +126,11 @@ export function useLibraryActions(deps: UseLibraryActionsDeps) {
     if (!result.ok) { setNotice(result.error.message); return false }
     if (!result.value) return false
     syncLibrary(result.value.library)
-    const { imported, deduplicated, foldersCreated, skipped } = result.value
+    const { imported, deduplicated, foldersCreated, skipped, cancelled } = result.value
+    if (cancelled) {
+      setNotice(`已取消 Eagle 迁库（已保留导入 ${imported} 项、去重 ${deduplicated} 项）`)
+      return true
+    }
     setNotice(`Eagle 迁库完成：导入 ${imported} 项、去重 ${deduplicated} 项、新建 ${foldersCreated} 个文件夹${skipped ? `、跳过 ${skipped} 项` : ''}；原目录未改动`)
     return true
   }

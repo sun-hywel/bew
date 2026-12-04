@@ -16,6 +16,7 @@
     "test": "vitest run",
     "test:desktop": "pnpm build && playwright test",
     "build": "pnpm typecheck && electron-vite build",
+    "package:mac": "pnpm build && node scripts/package-mac.mjs",
     "start": "electron-vite preview",
     "licenses": "pnpm licenses list --json",
     "test:web": "playwright test --config playwright.browser.config.ts"

@@ -8,11 +8,12 @@ src/preload/ - 沙箱预加载唯一桥接层，在 window.desktop 冻结暴露�
 src/shared/ - 三进程共享 Zod 契约、会话状态纯函数、内存演示数据与隔离撤销历史 (0 subdirectories)
 src/renderer/ - 基于 Kumo UI + Tailwind v4 的桌面工作区 UI、设计系统与浏览器预览入口 (2 subdirectories: public/, src/)
 tests/ - 安全策略、会话存储、素材库存储单测及 Electron / Chrome 端到端测试 (0 subdirectories)
+scripts/ - macOS 原生 `.app` 与 `.dmg` 打包脚本 (0 subdirectories)
 docs/ - 架构决策、安全基线、阶段验收与设计系统文档 (2 subdirectories: design-system/, evidence/)
 </directory>
 
 <config>
-package.json - 固定依赖版本、构建与测试脚本（typecheck / test / test:web / test:desktop / build）
+package.json - 固定依赖版本、构建、测试与打包脚本（typecheck / test / test:web / test:desktop / build / package:mac）
 electron.vite.config.ts - main / preload / renderer 三进程构建与本机开发服务配置
 vite.browser.config.ts - 127.0.0.1:5174 独立网页预览配置（仅内存运行，无桌面 IPC）
 tsconfig.json - 严格类型检查配置，覆盖源码、配置与测试

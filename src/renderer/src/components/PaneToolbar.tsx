@@ -5,9 +5,10 @@
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Archive, ArrowLeft, Check, ChevronDown, Columns2, FolderInput, Grid2X2, ImagePlus, Inbox, Info, LayoutDashboard, List, MoreHorizontal, PanelLeftClose, Plus, Search, SlidersHorizontal, Trash2, X } from 'lucide-react'
+import { Archive, ArrowLeft, Check, ChevronDown, Columns2, FolderInput, Grid2X2, ImagePlus, Inbox, Info, LayoutDashboard, List, ListFilter, MoreHorizontal, PanelLeftClose, Plus, Search, SlidersHorizontal, Trash2, X } from 'lucide-react'
 import { DropdownMenu, InputGroup, Tabs, Toolbar, Tooltip } from '@cloudflare/kumo'
 import type { PaneId, ViewId } from '../../../shared/contracts'
+import { countActiveAdvancedFilters, hasActiveFilters } from '../../../shared/demo'
 import { MIN_SPLIT_WIDTH, otherPane } from '../../../shared/workspace'
 import { useWorkbench } from '../hooks/useWorkbench'
 import { dragContext } from '../lib/drag'
@@ -75,7 +76,7 @@ export function PaneToolbar({ pane, title, count }: { pane: PaneId; title: strin
             <h1 className="truncate text-[13px] font-medium leading-tight text-kumo-strong" title={title}>{title}</h1>
             <span className="truncate text-[11px] tabular-nums leading-tight text-kumo-subtle">
               {count} {c.module === 'workbench' ? (c.resourceId ? '项引用' : '个画板') : '项素材'}
-              {c.query || c.purpose !== 'all' ? ' · 已筛选' : ''}
+              {hasActiveFilters(c) ? ' · 已筛选' : ''}
             </span>
           </div>
         </div>
@@ -239,6 +240,31 @@ function PaneActionToolbar({ pane }: { pane: PaneId }) {
                 </DropdownMenu.Group>
               </DropdownMenu.Content>
             </DropdownMenu>
+
+            {(() => {
+              const advancedCount = countActiveAdvancedFilters(c.filters)
+              const activeFilterBar = w.filterBarOpen[pane] || advancedCount > 0 || (c.filters?.sortBy ?? 'newest') !== 'newest'
+              return (
+                <Tooltip
+                  content="高级筛选"
+                  side="bottom"
+                  render={
+                    <Toolbar.Button
+                      shape="square"
+                      className={cn('relative', activeFilterBar && 'bg-kumo-tint text-kumo-info')}
+                      aria-label="高级筛选"
+                      aria-pressed={activeFilterBar}
+                      onClick={() => w.toggleFilterBar(pane)}
+                    >
+                      <ListFilter size={15} />
+                      {advancedCount > 0 && (
+                        <span className="absolute right-1 top-1 size-1.5 rounded-full bg-kumo-brand" aria-hidden="true" />
+                      )}
+                    </Toolbar.Button>
+                  }
+                />
+              )
+            })()}
           </>
         )}
 

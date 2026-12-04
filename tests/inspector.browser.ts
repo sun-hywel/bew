@@ -149,6 +149,29 @@ test('搜索浮窗固定发起侧，预览结果不将当前图片加入批量�
   await expect(left.getByRole('button', { name: '选择 林间的路', exact: true })).toHaveAttribute('aria-pressed', 'false')
 })
 
+test('高级筛选栏切换、条件组合、重置筛选与虚拟化网格/列表协同', async ({ page }) => {
+  const pane = page.getByTestId('pane-left')
+  const toolbar = pane.getByTestId('pane-toolbar-left')
+  await toolbar.getByRole('button', { name: '高级筛选', exact: true }).click()
+  const filterBar = pane.getByTestId('asset-filter-bar-left')
+  await expect(filterBar).toBeVisible()
+
+  await filterBar.getByRole('button', { name: '比例筛选：全部比例', exact: true }).click()
+  await page.getByRole('menuitem', { name: '横图', exact: true }).click()
+  await expect(pane.locator('.asset-tile')).toHaveCount(11)
+
+  await filterBar.getByRole('button', { name: '无标签', exact: true }).click()
+  await expect(pane.getByText('没有匹配的素材', { exact: true })).toBeVisible()
+
+  await filterBar.getByRole('button', { name: '重置筛选', exact: true }).click()
+  await expect(pane.locator('.asset-tile')).toHaveCount(11)
+
+  await pane.getByRole('tab', { name: '列表', exact: true }).click()
+  await expect(pane.locator('[data-asset-item]')).toHaveCount(11)
+  await select(pane, '折叠的立面')
+  await expect(pane.getByRole('toolbar', { name: '批量整理' })).toContainText('已选 1 项')
+})
+
 test.describe('触屏', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 900, height: 768 } })
   test('角标常显、勾选与详情独立且大图布局无横向溢出', async ({ page }) => {

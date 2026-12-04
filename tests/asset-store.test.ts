@@ -11,6 +11,8 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { AssetStore, collectImagePaths } from '../src/main/asset-store'
+import { ImportJobManager } from '../src/main/import-queue'
+import type { ImportJobProgress } from '../src/shared/contracts'
 
 // 2x3 valid minimal PNG buffer
 const SAMPLE_PNG = Buffer.from(
@@ -375,8 +377,75 @@ describe('AssetStore SQLite + 受管复制托管', () => {
       expect(res2.value.deduplicated).toBe(2)
       expect(res2.value.foldersCreated).toBe(0)
       expect(res2.value.library.assets).toHaveLength(2)
+
+      // 迁库进度回调与中途取消：已导入项保留，返回 cancelled: true
+      const controller = new AbortController()
+      const events: number[] = []
+      const res3 = await store.importEagleLibrary(eagleDir, {
+        signal: controller.signal,
+        onProgress: update => {
+          events.push(update.processed)
+          if (update.processed >= 1) controller.abort()
+        },
+      })
+      expect(res3.ok).toBe(true)
+      if (!res3.ok) return
+      expect(res3.value.cancelled).toBe(true)
+      expect(events).toContain(1)
     } finally {
       await rm(eagleDir, { recursive: true, force: true })
     }
+  })
+
+  it('importFiles 上报进度并支持 AbortSignal 中途取消且保留已完成项', async () => {
+    const p1 = join(sourceDir, 'one.png')
+    const p2 = join(sourceDir, 'two.png')
+    const p3 = join(sourceDir, 'three.png')
+    await writeFile(p1, SAMPLE_PNG)
+    await writeFile(p2, SAMPLE_PNG)
+    await writeFile(p3, SAMPLE_PNG)
+
+    const controller = new AbortController()
+    const seen: number[] = []
+    const res = await store.importFiles([p1, p2, p3], {}, {
+      signal: controller.signal,
+      onProgress: update => {
+        seen.push(update.processed)
+        if (update.processed === 1) controller.abort()
+      },
+    })
+    expect(res.ok).toBe(true)
+    if (!res.ok) return
+    expect(res.value.cancelled).toBe(true)
+    expect(res.value.imported).toHaveLength(1)
+    expect(seen).toEqual([0, 1])
+    expect(store.readSnapshot().assets).toHaveLength(1)
+  })
+
+  it('ImportJobManager 按 FIFO 串行调度并支持取消排队中任务', async () => {
+    const events: ImportJobProgress[] = []
+    const queue = new ImportJobManager(progress => events.push(progress))
+
+    let releaseFirst!: () => void
+    const firstGate = new Promise<void>(resolve => { releaseFirst = resolve })
+
+    const p1 = queue.enqueue('import-files', '任务 1', async ({ report }) => {
+      report({ phase: 'running', total: 2, processed: 1, currentItem: 'a.png' })
+      await firstGate
+      report({ phase: 'running', total: 2, processed: 2, currentItem: 'b.png' })
+      return 'done-1'
+    })
+
+    const p2 = queue.enqueue('import-drop', '任务 2', async () => 'done-2', () => 'cancelled-2')
+    const queuedEvent = events.find(e => e.label === '任务 2' && e.phase === 'queued')
+    expect(queuedEvent).toBeDefined()
+
+    expect(queue.cancel(queuedEvent!.jobId)).toBe(true)
+    releaseFirst()
+
+    expect(await p1).toBe('done-1')
+    expect(await p2).toBe('cancelled-2')
+    expect(events.some(e => e.jobId === queuedEvent!.jobId && e.phase === 'cancelled')).toBe(true)
+    expect(events.some(e => e.label === '任务 1' && e.phase === 'completed')).toBe(true)
   })
 })

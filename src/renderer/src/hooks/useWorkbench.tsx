@@ -4,8 +4,8 @@
  * [POS]: renderer 应用状态总边界；各组件只发业务动作；health=null 的网页预览仅内存运行，禁止写入桌面设置。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
-import { createContext, useContext, useEffect, useReducer, useRef, useState, type ReactNode } from 'react'
-import type { Health, LibrarySnapshot, ModuleId, PaneContext, PaneId, ViewId, Workspace } from '../../../shared/contracts'
+import { createContext, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
+import { defaultAssetFilters, type Health, type ImportJobProgress, type LibraryAsset, type LibrarySnapshot, type ModuleId, type PaneContext, type PaneId, type ViewId, type Workspace } from '../../../shared/contracts'
 import { contentReducer, insertAssets, type HistoryState } from '../../../shared/commands'
 import { fromLibraryBoards, seedContent, visibleAssets, type BoardItem, type DemoContent } from '../../../shared/demo'
 import { changeView, constrainWidth, dropContext, MIN_SPLIT_WIDTH, navigate, toggleSplit, updateContext } from '../../../shared/workspace'
@@ -48,6 +48,8 @@ function useController(initial: Workspace, health: Health | null, initialLibrary
   const [inspected, setInspected] = useState<Record<PaneId, string | null>>({ left: null, right: null })
   const [assetTransfer, setAssetTransfer] = useState<AssetTransfer | null>(null)
   const [separateSmartFolders, setSeparateSmartFolders] = useState(false)
+  const [filterBarOpen, setFilterBarOpen] = useState<Record<PaneId, boolean>>({ left: false, right: false })
+  const [jobs, setJobs] = useState<ImportJobProgress[]>([])
   const [editor, setEditorState] = useState<Editor | null>(null)
   const [notice, setNotice] = useState('')
   const [saveState, setSaveState] = useState<'saving' | 'saved' | 'failed' | 'temporary'>(temporary ? 'temporary' : 'saving')
@@ -104,7 +106,7 @@ function useController(initial: Workspace, health: Health | null, initialLibrary
 
   function patchPane(pane: PaneId, patch: Partial<PaneContext>) { setWorkspace(w => updateContext(w, pane, patch)) }
 
-  function filter(pane: PaneId, patch: Pick<Partial<PaneContext>, 'query' | 'purpose'>) {
+  function filter(pane: PaneId, patch: Pick<Partial<PaneContext>, 'query' | 'purpose' | 'filters'>) {
     const previous = workspaceRef.current.panes[pane].current
     const visible = new Set(visibleAssets(contentRef.current, { ...previous, ...patch }).map(a => a.id))
     const hidden = previous.selected.filter(id => !visible.has(id)).length
@@ -115,6 +117,10 @@ function useController(initial: Workspace, health: Health | null, initialLibrary
       const selected = current.view === 'canvas' ? current.selected : current.selected.filter(id => valid.has(id))
       return updateContext(w, pane, { ...patch, selected })
     })
+  }
+
+  function toggleFilterBar(pane: PaneId) {
+    setFilterBarOpen(prev => ({ ...prev, [pane]: !prev[pane] }))
   }
 
   function switchView(pane: PaneId, view: ViewId) {
@@ -178,7 +184,7 @@ function useController(initial: Workspace, health: Health | null, initialLibrary
 
   function select(pane: PaneId, id: string, additive = false, range = false) {
     const context = workspaceRef.current.panes[pane].current
-    const scope = `${context.module}:${context.resourceId}:${context.query}:${context.purpose}:${context.view === 'canvas' ? 'canvas' : 'assets'}`
+    const scope = `${context.module}:${context.resourceId}:${context.query}:${context.purpose}:${JSON.stringify(context.filters ?? defaultAssetFilters)}:${context.view === 'canvas' ? 'canvas' : 'assets'}`
     const anchor = selectionAnchors.current[pane]
     const anchorId = anchor?.scope === scope && context.selected.includes(anchor.id) ? anchor.id : context.selected[0] ?? id
     if (!range || !context.selected.length) selectionAnchors.current[pane] = { scope, id }
@@ -253,6 +259,97 @@ function useController(initial: Workspace, health: Health | null, initialLibrary
     inspected, inspectedRef, setInspected, widthRef, afterEdit,
   })
 
+  const libraryStats = useMemo(() => {
+    let activeCount = 0
+    let inboxCount = 0
+    let trashedCount = 0
+    const folderCounts = new Map<string, number>()
+    const purposeCounts = { reference: 0, usable: 0, unclassified: 0 }
+    const tagCountMap = new Map<string, number>()
+    const formatSet = new Set<string>()
+    const assetById = new Map<string, LibraryAsset>()
+
+    for (const asset of state.content.assets) {
+      assetById.set(asset.id, asset)
+      if (asset.trashedAt !== null) {
+        trashedCount++
+        continue
+      }
+      activeCount++
+      if (asset.inbox) inboxCount++
+      if (asset.format) formatSet.add(asset.format.toUpperCase())
+      if (asset.purposes.length === 0) {
+        purposeCounts.unclassified++
+      } else {
+        for (const purpose of asset.purposes) {
+          purposeCounts[purpose]++
+        }
+      }
+      for (const folderId of asset.folders) {
+        folderCounts.set(folderId, (folderCounts.get(folderId) ?? 0) + 1)
+      }
+      for (const tag of asset.tags) {
+        tagCountMap.set(tag, (tagCountMap.get(tag) ?? 0) + 1)
+      }
+    }
+
+    const tagCounts = [...tagCountMap.entries()]
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-CN'))
+    const availableFormats = [...formatSet].sort()
+
+    return {
+      activeCount,
+      inboxCount,
+      trashedCount,
+      folderCounts,
+      purposeCounts,
+      tagCounts,
+      availableFormats,
+      assetById,
+    }
+  }, [state.content.assets])
+
+  useEffect(() => {
+    if (!window.desktop?.onJobProgress) return
+    const timers = new Map<string, ReturnType<typeof setTimeout>>()
+    const unsubscribe = window.desktop.onJobProgress(progress => {
+      setJobs(prev => {
+        const index = prev.findIndex(item => item.jobId === progress.jobId)
+        if (index < 0) return [...prev, progress]
+        const next = [...prev]
+        next[index] = progress
+        return next
+      })
+      const existingTimer = timers.get(progress.jobId)
+      if (existingTimer) {
+        clearTimeout(existingTimer)
+        timers.delete(progress.jobId)
+      }
+      if (progress.phase === 'completed' || progress.phase === 'cancelled' || progress.phase === 'failed') {
+        const timer = setTimeout(() => {
+          timers.delete(progress.jobId)
+          setJobs(prev => prev.filter(item => item.jobId !== progress.jobId))
+        }, 3500)
+        timers.set(progress.jobId, timer)
+      }
+    })
+    return () => {
+      unsubscribe()
+      for (const timer of timers.values()) clearTimeout(timer)
+      timers.clear()
+    }
+  }, [])
+
+  async function cancelJob(jobId: string) {
+    if (!window.desktop?.cancelJob) return
+    await window.desktop.cancelJob(jobId)
+  }
+
+  function dismissJob(jobId: string) {
+    setJobs(prev => prev.filter(item => item.jobId !== jobId))
+  }
+
   useEffect(() => {
     document.documentElement.dataset.theme = workspace.theme
     document.documentElement.dataset.mode = workspace.theme
@@ -274,6 +371,7 @@ function useController(initial: Workspace, health: Health | null, initialLibrary
       let next = w
       for (const id of ['left', 'right'] as const) {
         const c = w.panes[id].current
+        if (!c.selected.length) continue
         const valid = new Set(c.view === 'canvas' ? state.content.boards.find(b => b.id === c.resourceId)?.items.map(i => i.id) : visibleAssets(state.content, c).map(a => a.id))
         const selected = c.selected.filter(key => valid.has(key) || editorRef.current?.item.id === key)
         if (selected.length !== c.selected.length) next = updateContext(next, id, { selected })
@@ -283,6 +381,7 @@ function useController(initial: Workspace, health: Health | null, initialLibrary
   }, [state.content])
 
   useEffect(() => {
+    if (!inspectedRef.current.left && !inspectedRef.current.right) return
     setInspected(current => {
       const next = { ...current }
       for (const pane of ['left', 'right'] as const) {
@@ -294,6 +393,7 @@ function useController(initial: Workspace, health: Health | null, initialLibrary
 
   return {
     workspace, setWorkspace, health, persistentLibrary, libraryPath, content: state.content, contentRef, histories: state.histories,
+    libraryStats, jobs, cancelJob, dismissJob, filterBarOpen, toggleFilterBar,
     editor, overlay, inspector, inspected, notice, saveState, saveError, width,
     assetTransfer, setAssetTransfer,
     ...tabActions,

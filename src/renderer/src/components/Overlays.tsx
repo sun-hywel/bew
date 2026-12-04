@@ -4,7 +4,7 @@
  * [POS]: 辅助层拥有焦点隔离与返回；设置区区分桌面持久化素材库与临时网页预览。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
-import { useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, Check, CheckCheck, CircleCheck, GripHorizontal, ImagePlus, Search, ShieldCheck, StickyNote, Type, X } from 'lucide-react'
 import { Badge, Button, Dialog, InputGroup, Switch } from '@cloudflare/kumo'
 import { Dialog as DialogPrimitive } from '@cloudflare/kumo/primitives'
@@ -23,10 +23,34 @@ export function Overlays() {
   const [position, setPosition] = useState({ x: 0, y: 0 })
   const [migratingEagle, setMigratingEagle] = useState(false)
   const drag = useRef<{ x: number; y: number; startX: number; startY: number } | null>(null)
+  const preview = overlay?.kind === 'preview' ? overlay : null
+
+  useEffect(() => {
+    if (!preview) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return
+      const target = event.target
+      if (target instanceof HTMLElement && target.closest('input,textarea,select,[contenteditable="true"],[role="menu"]')) return
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault()
+        event.stopPropagation()
+        const delta = event.key === 'ArrowRight' ? 1 : -1
+        const index = (preview.index + delta + preview.ids.length) % preview.ids.length
+        w.openOverlay({ ...preview, index })
+        return
+      }
+      if (event.key === ' ' && !(target instanceof HTMLElement && target.closest('button,[role="button"]'))) {
+        event.preventDefault()
+        w.closeOverlay()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [preview, w])
+
   if (!overlay) return null
 
   const floating = overlay.kind === 'search' || overlay.kind === 'insert'
-  const preview = overlay.kind === 'preview' ? overlay : null
   const asset = preview ? w.content.assets.find(a => a.id === preview.ids[preview.index]) : null
   const board = overlay.kind === 'insert' ? w.content.boards.find(b => b.id === overlay.boardId) : null
 
@@ -48,20 +72,6 @@ export function Overlays() {
     event.stopPropagation()
     setPosition({ x: 0, y: 0 })
     w.closeOverlay()
-  }
-
-  const handleKeyDown = (event: React.KeyboardEvent) => {
-    if (event.nativeEvent.isComposing || (event.target as HTMLElement).closest('input,textarea,select,[contenteditable=true]')) return
-    if (preview && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
-      event.preventDefault()
-      event.stopPropagation()
-      const index = (preview.index + (event.key === 'ArrowRight' ? 1 : -1) + preview.ids.length) % preview.ids.length
-      w.openOverlay({ ...preview, index })
-    }
-    if (preview && event.key === ' ') {
-      event.preventDefault()
-      w.closeOverlay()
-    }
   }
 
   const titleText =
@@ -103,7 +113,6 @@ export function Overlays() {
             className="fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-48px)] w-[400px] max-w-[calc(100vw-48px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-xl border border-kumo-line bg-kumo-base p-4 text-kumo-default shadow-2xl outline-none"
             style={{ transform: `translate(${position.x}px, ${position.y}px)` }}
             onKeyDownCapture={handleKeyDownCapture}
-            onKeyDown={handleKeyDown}
           >
             <div
               className="flex cursor-move items-start justify-between gap-3 touch-none"
@@ -167,7 +176,6 @@ export function Overlays() {
         <div
           className="flex min-h-0 flex-1 flex-col"
           onKeyDownCapture={handleKeyDownCapture}
-          onKeyDown={handleKeyDown}
         >
           <div
             className={cn(
@@ -285,27 +293,27 @@ export function Overlays() {
                 <p className="text-xs text-kumo-subtle">默认与文件夹合并显示。此显示偏好仅本次运行生效。</p>
               </div>
 
-              <div className="flex flex-col gap-2 border-t border-kumo-hairline pt-4">
-                <div className="flex items-center gap-2">
-                  <h3 className="text-xs font-semibold text-kumo-strong">当前阶段</h3>
-                  <Badge variant="secondary">
-                    {w.persistentLibrary ? '阶段 4 · 迁库、外拖与快速入库' : '阶段 1 · 桌面骨架'}
-                  </Badge>
+                <div className="flex flex-col gap-2 border-t border-kumo-hairline pt-4">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-xs font-semibold text-kumo-strong">当前阶段</h3>
+                    <Badge variant="secondary">
+                      {w.persistentLibrary ? '阶段 5A · 大库性能优化与高级筛选' : '阶段 1 · 桌面骨架'}
+                    </Badge>
+                  </div>
+                  <p className="text-xs leading-relaxed text-kumo-subtle">
+                    {w.persistentLibrary
+                      ? '已支持虚拟滚动网格/列表、异步可取消导入队列、多维高级筛选，以及 SQLite 素材库、Excalidraw 白板与 Eagle 无损迁库；原路径文件不被修改。'
+                      : w.health
+                        ? '临时浏览模式，未写入本地设置。'
+                        : '可体验三模块、分栏、Excalidraw 白板与 Kumo UI 设计系统。真实桌面导入、外拖、Eagle 迁库与备份请在 Mac 应用中验证。'}
+                  </p>
                 </div>
-                <p className="text-xs leading-relaxed text-kumo-subtle">
-                  {w.persistentLibrary
-                    ? '已打通 SQLite 素材库、Excalidraw 白板、Finder 拖入/Cmd+V 粘贴入库、原生外拖到外部应用及 Eagle 无损迁库；原路径文件不被修改。'
-                    : w.health
-                      ? '临时浏览模式，未写入本地设置。'
-                      : '可体验三模块、分栏、Excalidraw 白板与 Kumo UI 设计系统。真实桌面导入、外拖、Eagle 迁库与备份请在 Mac 应用中验证。'}
-                </p>
-              </div>
 
-              <div className="flex flex-col gap-1 border-t border-kumo-hairline pt-4 text-xs leading-relaxed text-kumo-subtle">
-                <h3 className="text-xs font-semibold text-kumo-strong">能力边界</h3>
-                <p>大库虚拟滚动、后台队列、网页收藏、打包签名公证与 AI 属于后续阶段，尚未接入。</p>
-                <p>界面层采用 Cloudflare Kumo UI + Tailwind CSS v4 语义设计系统，自动支持浅色与深色模式。</p>
-              </div>
+                <div className="flex flex-col gap-1 border-t border-kumo-hairline pt-4 text-xs leading-relaxed text-kumo-subtle">
+                  <h3 className="text-xs font-semibold text-kumo-strong">能力边界</h3>
+                  <p>网页收藏、安装包打包签名公证与 AI 搜索属于后续阶段，尚未接入。</p>
+                  <p>界面层采用 Cloudflare Kumo UI + Tailwind CSS v4 语义设计系统，自动支持浅色与深色模式。</p>
+                </div>
             </div>
           )}
 
@@ -319,7 +327,9 @@ export function Overlays() {
 function SearchPanel({ pane, scope }: { pane: PaneId; scope: PaneContext }) {
   const w = useWorkbench()
   const [query, setQuery] = useState(scope.query)
-  const results = visibleAssets(w.content, { ...scope, query })
+  const [limit, setLimit] = useState(100)
+  const results = useMemo(() => visibleAssets(w.content, { ...scope, query }), [w.content, scope, query])
+  const visible = results.slice(0, limit)
 
   return (
     <div className="flex min-h-0 flex-col gap-3">
@@ -332,14 +342,14 @@ function SearchPanel({ pane, scope }: { pane: PaneId; scope: PaneContext }) {
           aria-label="搜索浮窗关键词"
           placeholder="名称、标签、文件夹…"
           value={query}
-          onChange={event => setQuery(event.target.value)}
+          onChange={event => { setQuery(event.target.value); setLimit(100) }}
         />
       </InputGroup>
       <div className="text-[11px] text-kumo-subtle">
         范围：{scope.module === 'inbox' ? '待整理' : scope.module === 'workbench' ? '当前画板引用' : '素材库'} · {pane === 'left' ? '左' : '右'}窗格 · {results.length} 项
       </div>
       <div className="grid max-h-[330px] gap-1 overflow-y-auto">
-        {results.map(asset => (
+        {visible.map(asset => (
           <Button
             key={asset.id}
             variant="ghost"
@@ -360,7 +370,7 @@ function SearchPanel({ pane, scope }: { pane: PaneId; scope: PaneContext }) {
               })
             }}
           >
-            <img src={asset.thumbnail} alt="" className="size-11 shrink-0 rounded object-cover" />
+            <img src={asset.thumbnail} alt="" loading="lazy" decoding="async" className="size-11 shrink-0 rounded object-cover" />
             <span className="min-w-0 flex-1">
               <strong className="block truncate text-xs font-medium text-kumo-strong">{asset.name}</strong>
               <small className="block truncate text-[11px] text-kumo-subtle">{asset.tags.join(' · ')}</small>
@@ -368,6 +378,11 @@ function SearchPanel({ pane, scope }: { pane: PaneId; scope: PaneContext }) {
             <ArrowRight size={14} className="shrink-0 text-kumo-subtle" />
           </Button>
         ))}
+        {results.length > limit && (
+          <Button variant="ghost" size="xs" className="mt-1" onClick={() => setLimit(n => n + 100)}>
+            加载更多（还有 {results.length - limit} 项）
+          </Button>
+        )}
         {!results.length && <p className="py-6 text-center text-xs text-kumo-subtle">没有匹配项，试试其他关键词。</p>}
       </div>
     </div>
@@ -377,6 +392,18 @@ function SearchPanel({ pane, scope }: { pane: PaneId; scope: PaneContext }) {
 function InsertPanel({ pane, boardId }: { pane: PaneId; boardId: string }) {
   const w = useWorkbench()
   const [selected, setSelected] = useState<string[]>([])
+  const [query, setQuery] = useState('')
+  const [limit, setLimit] = useState(120)
+
+  const candidates = useMemo(() => {
+    const q = query.trim().normalize('NFC').toLocaleLowerCase()
+    return w.content.assets.filter(a => {
+      if (a.trashedAt !== null) return false
+      if (!q) return true
+      return a.name.normalize('NFC').toLocaleLowerCase().includes(q) || a.tags.some(t => t.normalize('NFC').toLocaleLowerCase().includes(q))
+    })
+  }, [w.content.assets, query])
+  const visible = candidates.slice(0, limit)
 
   function note(type: 'note' | 'text') {
     w.navigatePane(pane, 'workbench', boardId)
@@ -390,12 +417,23 @@ function InsertPanel({ pane, boardId }: { pane: PaneId; boardId: string }) {
         <Button variant="outline" size="sm" onClick={() => note('note')}><StickyNote size={15} className="mr-1.5" />便签</Button>
         <Button variant="outline" size="sm" onClick={() => note('text')}><Type size={15} className="mr-1.5" />文字</Button>
       </div>
-      <div className="flex items-center justify-between text-xs font-medium text-kumo-subtle">
-        <span>从素材库添加</span>
+      <div className="flex items-center justify-between gap-2 text-xs font-medium text-kumo-subtle">
+        <span>从素材库添加（{candidates.length}）</span>
         <ImagePlus size={14} />
       </div>
-      <div className="grid max-h-[300px] grid-cols-3 gap-2 overflow-y-auto">
-        {w.content.assets.map(asset => {
+      <InputGroup size="sm" className="w-full">
+        <InputGroup.Addon>
+          <Search size={14} />
+        </InputGroup.Addon>
+        <InputGroup.Input
+          aria-label="筛选可插入素材"
+          placeholder="筛选名称或标签…"
+          value={query}
+          onChange={event => { setQuery(event.target.value); setLimit(120) }}
+        />
+      </InputGroup>
+      <div className="grid max-h-[260px] grid-cols-3 gap-2 overflow-y-auto">
+        {visible.map(asset => {
           const isSelected = selected.includes(asset.id)
           return (
             <button
@@ -409,7 +447,7 @@ function InsertPanel({ pane, boardId }: { pane: PaneId; boardId: string }) {
               aria-pressed={isSelected}
               onClick={() => setSelected(ids => ids.includes(asset.id) ? ids.filter(id => id !== asset.id) : [...ids, asset.id])}
             >
-              <img src={asset.image} alt={asset.name} className="size-full object-cover" />
+              <img src={asset.thumbnail} alt={asset.name} loading="lazy" decoding="async" className="size-full object-cover" />
               {isSelected && (
                 <span className="absolute right-1.5 top-1.5 grid size-5 place-items-center rounded bg-kumo-brand text-kumo-inverse shadow-xs">
                   <Check size={13} strokeWidth={2.5} />
@@ -419,6 +457,11 @@ function InsertPanel({ pane, boardId }: { pane: PaneId; boardId: string }) {
           )
         })}
       </div>
+      {candidates.length > limit && (
+        <Button variant="ghost" size="xs" onClick={() => setLimit(n => n + 120)}>
+          加载更多（还有 {candidates.length - limit} 项）
+        </Button>
+      )}
       <div className="flex items-center justify-between border-t border-kumo-hairline pt-3 text-xs text-kumo-subtle">
         <span>{selected.length ? `已选 ${selected.length} 项` : '添加的是引用，原素材保留'}</span>
         <Button

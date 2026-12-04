@@ -7,9 +7,8 @@
 import { useState } from 'react'
 import { ArrowUpRight, Folder, FolderCog, Hash, Inbox, Layers2, LayoutGrid, MoreHorizontal, Pencil, Plus, Settings2, Shapes, Trash2, type LucideIcon } from 'lucide-react'
 import { Button, Dialog, DropdownMenu, Input } from '@cloudflare/kumo'
-import type { PaneContext } from '../../../shared/contracts'
+import { defaultAssetFilters, type PaneContext } from '../../../shared/contracts'
 import { freshContext, navigate, updateContext } from '../../../shared/workspace'
-import { visibleAssets } from '../../../shared/demo'
 import { useWorkbench } from '../hooks/useWorkbench'
 import { ASSET_DRAG, canAcceptAssetDrop, dragContext, parseAssetDrag } from '../lib/drag'
 import { SMART_FOLDER_ITEMS } from '../lib/context-display'
@@ -23,11 +22,8 @@ export function Sidebar() {
   const [folderDialog, setFolderDialog] = useState<{ mode: 'create' } | { mode: 'rename' | 'rename-board'; id: string } | null>(null)
   const [folderName, setFolderName] = useState('')
   const [dropKey, setDropKey] = useState<string | null>(null)
-  const activeAssets = w.content.assets.filter(asset => asset.trashedAt === null)
-  const trashedCount = w.content.assets.length - activeAssets.length
-  const tags = [...new Set(activeAssets.flatMap(asset => asset.tags))]
-    .map(name => ({ name, count: activeAssets.filter(asset => asset.tags.includes(name)).length }))
-    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-CN'))
+  const stats = w.libraryStats
+  const tags = stats.tagCounts
 
   function open(context: PaneContext) {
     w.afterEdit(() =>
@@ -36,6 +32,7 @@ export function Sidebar() {
         return updateContext(next, value.activePane, {
           query: context.query,
           purpose: context.purpose,
+          filters: { ...defaultAssetFilters },
           selected:
             next.panes[value.activePane].current.query === context.query &&
             next.panes[value.activePane].current.purpose === context.purpose
@@ -101,7 +98,7 @@ export function Sidebar() {
 
   const smartItems = SMART_FOLDER_ITEMS.map(({ name, purpose }) => {
     const context = { ...freshContext('library'), purpose }
-    return item({ label: name, icon: FolderCog, context, count: visibleAssets(w.content, context).length })
+    return item({ label: name, icon: FolderCog, context, count: stats.purposeCounts[purpose] })
   })
 
   return (
@@ -118,9 +115,9 @@ export function Sidebar() {
 
       <nav className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 py-0.5" aria-label="素材与画板">
         <div className="flex flex-col gap-0.5">
-          {item({ label: '全部', icon: LayoutGrid, context: freshContext('library'), count: activeAssets.length, testId: 'nav-library' })}
-          {item({ label: '待整理', icon: Inbox, context: freshContext('inbox'), count: activeAssets.filter(asset => asset.inbox).length, testId: 'nav-inbox' })}
-          {item({ label: '回收站', icon: Trash2, context: freshContext('trash'), count: trashedCount, testId: 'nav-trash' })}
+          {item({ label: '全部', icon: LayoutGrid, context: freshContext('library'), count: stats.activeCount, testId: 'nav-library' })}
+          {item({ label: '待整理', icon: Inbox, context: freshContext('inbox'), count: stats.inboxCount, testId: 'nav-inbox' })}
+          {item({ label: '回收站', icon: Trash2, context: freshContext('trash'), count: stats.trashedCount, testId: 'nav-trash' })}
         </div>
 
         <NavSection
@@ -133,7 +130,7 @@ export function Sidebar() {
           {w.content.folders.map(folder => (
             <div key={folder.id} className="group flex min-w-0 items-center gap-0.5">
               <div className="min-w-0 flex-1">
-                {item({ label: folder.name, icon: Folder, context: freshContext('library', folder.id), count: activeAssets.filter(asset => asset.folders.includes(folder.id)).length })}
+                {item({ label: folder.name, icon: Folder, context: freshContext('library', folder.id), count: stats.folderCounts.get(folder.id) ?? 0 })}
               </div>
               <DropdownMenu>
                 <DropdownMenu.Trigger
